@@ -98,12 +98,13 @@ This lack is intentional to reduce contention:
 When Ledger API commands are interpreted to create the transaction, 
 the interpreter chooses a time range of valid ledger times for this transaction, based on the executed time observation functions.
 This happens before the synchronizer orders the transaction, because the choice of time range can influence even the shape of the transaction and its informees.
-So if the synchronizer ordered the requests according to the chosen record times,
+So if the synchronizer ordered the requests according to the chosen ledger times,
 transactions with short ledger time ranges would likely be rejected because they are out of order.
 
 As a result, a transaction may non-consumingly use a contract at a LET that is after the LET of the transaction that archives the contract.
 For example, the asset owner Alice exhibits her locked asset to Vivian while the lock owner Bob unlocks the asset.
-In the following script, Alice picks a later LET than Bob, but Alice's transaction is ordered before Bob.
+In the following Daml script, Alice picks a later LET than Bob, but Alice's transaction is ordered before Bob.
+(This script uses `passTime` to move the clock back, which is supported only in Studio, not by the ledger time service.)
 
 <LedgerModelSimpleAssetlockexhibitunlock />
 
@@ -180,8 +181,7 @@ No matter what LETs the transactions in the lock-unlock workflow have, only one 
 Contract #1 from `00:00:00` to `00:00:02`, #2 from `00:00:02` to `00:00:04` and #3 from `00:00:04` onwards.
 
 <Note>
-Causal consistency is ensured only for creations and archivals.
-Using a contract non-consumingly does not establish causality.
+The LET-based view preserves dependencies from creation and archival, but not from non-consuming usages.
 For example, in the [above lock-exhibit-archive ledger](#da-ledger-lock-exhibit-unlock), 
 `TX 2` non-consumingly uses the contract #2 at LET `05:00:00` even though contract #2 does not appear as active at this LET according to the above query, 
 because `TX 3` already archives #2 at LET `04:59:59`.
@@ -237,7 +237,7 @@ For a submission via the [interactive submission service](/reference/protobuf/op
    * `t_p + min_ledger_time_rel`, if `min_ledger_time_rel` is given
    * `min_ledger_time_abs`, if `min_ledger_time_abs` is given
 
-   Before submitting the request to the synchronizer, it checks that the no input contract's ledger create times is after the chosen LET.
+   Before submitting the request to the synchronizer, it checks that no input contract's ledger create times is after the chosen LET.
    
 1. When the Canton synchronizer processes the request, the sequencers assign the record time to the request.
 
