@@ -1,0 +1,30 @@
+
+```haskell
+template LockedAsset with
+    asset : SimpleAsset
+    holder : Party
+    expiresAt : Time
+  where
+    signatory holder, signatory asset
+    observer observer asset
+
+    choice UnlockOwner : ContractId SimpleAsset
+      controller asset.owner
+      do
+        expired <- isLedgerTimeGT expiresAt
+        assert $ expired
+        create asset
+
+    choice Unlock : ContractId SimpleAsset
+      controller holder
+      do
+        create asset
+
+    nonconsuming choice Exhibit : LockedAsset
+      with
+        viewer : Party
+      observer viewer
+      controller asset.owner
+      do
+        pure this
+```

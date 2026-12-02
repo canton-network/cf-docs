@@ -1,86 +1,255 @@
 ---
 title: "Time"
-description: "The ledger time and record time assigned to every transaction, the guarantees they carry, and how ledger time is assigned."
+description: "When ledger changes happen: ledger time, record time, and their relationship."
 ---
+
+import LedgerModelSimpleAssetASSETLOCK from '/snippets/daml-docs/ledger-model_SimpleAsset_ASSET-LOCK.mdx';
+import LedgerModelSimpleAssetLOCKEDASSET from '/snippets/daml-docs/ledger-model_SimpleAsset_LOCKED-ASSET.mdx';
+import LedgerModelSimpleAssetlockunlock from '/snippets/daml-docs/ledger-model_SimpleAsset_lock-unlock.mdx';
+import LedgerModelSimpleAssetlockexhibitunlock from '/snippets/daml-docs/ledger-model_SimpleAsset_lock-exhibit-unlock.mdx';
 
 {/* COPIED_START source="docs-website:docs/replicated/daml/3.5/overview/explanations/ledger-model/time.rst" hash="4dd2e265" */}
 
-The Daml language contains a function [getTime](/appdev/reference/daml-language-reference#gettime) which returns the “current time”.
-However, the concept of a “current time” can be challenging in a distributed setting.
+The previous sections described the [structure](/overview/reference/ledger-model/structure), [privacy](/overview/reference/ledger-model/privacy) and [integrity](/overview/reference/ledger-model/integrity) aspects of a Canton Ledger.
+This section looks at the question "When do changes to the ledger take place?" and defines the time model for the Canton Ledger.
 
-This document describes the detailed semantics of time on Canton ledgers,
-centered around the two timestamps assigned to each transaction:
-the *ledger time* `lt_TX` and the *record time* `rt_TX`.
+## Time in Daml
 
-## Ledger Time
+In principle, the passage of time could be modelled like any other reference data in Daml,
+namely as contracts of a suitable `Time` template with a time provider party as the signatory, 
+which users in need of a time reading can fetch in their transactions.
+However, time is different from ordinary reference data, as it progresses even if there is no other activity on the Ledger.
+So to achieve a decent resolution of time, the time provider must constantly create new `Time` contracts and archive the old ones.
+This bloats the Ledger and creates contention with transactions that try to read the time.
 
-The *ledger time* `lt_TX` is a property of a transaction.
-It is a timestamp that defines the value of all [getTime](/appdev/reference/daml-language-reference#gettime) calls in the given transaction,
-and has microsecond resolution.
-The ledger time is assigned by the submitting participant as part of the Daml command interpretation.
+<Note>
 
-## Record Time
+For certain applications with very coarse time granularities, such explicit `Time` contracts can nevertheless be the right choice,
+for example when the time provider wants to retain full control over the time notion.
 
-The *record time* `rt_TX` is another property of a transaction.
-It is a timestamp with microsecond resolution,
-and it is assigned by the backing storage mechanism when the transaction is persisted.
+</Note>
 
+Instead, the Daml language offers primitive functions to observe the properties of the "current time" of the transaction:
+
+* [getTime](/appdev/reference/daml-language-reference#gettime) returns the current time
+* [isLedgerTimeLT](/appdev/reference/daml-standard-library/da-time#isledgertimelt), 
+  [isLedgerTimeLE](/appdev/reference/daml-standard-library/da-time#isledgertimele),
+  [isLedgerTimeGE](/appdev/reference/daml-standard-library/da-time#isledgertimege), and
+  [isLedgerTimeGT](/appdev/reference/daml-standard-library/da-time#isledgertimegt)
+  compare the current time against a given bound.
+
+For example, we extend the [running example](/overview/reference/ledger-model/structure#templates) with locking.
+An owner of a `SimpleAsset` can lock the asset by exercising a new `Lock` choice in the `SimpleAsset` template:
+
+<LedgerModelSimpleAssetASSETLOCK />
+
+The `LockedAsset` defines two choices to unlock the asset and convert it back into a `SimpleAsset`:
+* `UnlockOwner`: The `owner` of the asset can unlock it when the lock has expired.
+  This is expressed by comparing the given `expiresAt` time against the current time using `isLedgerTimeGT`.
+* `Unlock`: The `holder` of the lock can unlock it at any time.
+
+Moreover, the `owner` of the asset can exhibit the lock to any viewer with the non-consuming `Exhibit` choice, similar to the `Present` choice for `SimpleAsset`s from the [integrity section](/overview/reference/ledger-model/integrity#da-ledger-model-asset-present).
+
+<LedgerModelSimpleAssetLOCKEDASSET />
+
+Locking can be used as in the following workflow:
+
+1. The bank creates an asset for Alice.
+1. Alice locks the asset with Bob as the lock holder for 10 hours.
+1. When 11 hours have passed, Alice unlocks the asset again.
+
+<LedgerModelSimpleAssetlockunlock />
+
+## Ledger Times
+
+In the Ledger Model, the current time is a property of every transaction, the so-called **ledger effective time (LET)**.
+The ledger effective time is a timestamp (at microsecond resolution) that defines the value of all [getTime](/appdev/reference/daml-language-reference#gettime) calls that happened in the given transaction.
+The submitting participant assigns the ledger time as part of submitting a prepared Daml transaction to the synchornizer or interpreting a Ledger API command.
+
+Moreover, every contract records in its properties its **ledger create time (LCT)**, which denotes the LET of the transaction that created the contract.
+
+### Causal time monotonicity
+
+The Ledger Model imposes the following integrity constraints on transactions.
+These constraints are part of [conformance](/overview/reference/ledger-model/integrity#conformance),
+i.e., they belong to the contract model and therefore behave well under projections.
+
+<Callout icon="book-open">
+
+**Definition: Causal time monotonicity**
+
+* *Creations:* Whenever a transaction *tx* creates a contract *c*, then the ledger create time of *c* is the ledger effective time of *tx*.
+
+* *Usage:* Whenever a transaction *tx* uses a contract *c*, then the ledger create time of *c* must be at most the ledger effective time of *tx*.
+
+</Callout>
+
+The next diagram shows the Ledger of the above lock-unlock workflow and Bob's projection thereof.
+Every transaction shows its ledger effective time, which is also retained in Bob's projection.
+As Create nodes inherit the ledger creation time from the transaction by causal time monotonicity, they do not explicitly mention the LCT.
+Input contracts, in contrast, are taken out of their transaction context and therefore must be explicit about the LCT.
+
+{/* https://lucid.app/lucidchart/0f54fcbc-2104-415f-a096-3e9baf22abac/edit */}
+
+<img src="/images/docs_website/lock-unlock-asset.svg" className="align-center" style={{width: "100.0%"}} alt="The virtual shared ledger for the lock-unlock workflow and Bob's projection thereof" />
+
+Causal time monotonicity does *not* require that the transaction's ledger time increases monotonically with the [ledger execution order](/overview/reference/ledger-model/structure#da-ledger-execution-order).
+This lack is intentional to reduce contention:
+When Ledger API commands are interpreted to create the transaction, 
+the interpreter chooses a time range of valid ledger times for this transaction, based on the executed time observation functions.
+This happens before the synchronizer orders the transaction, because the choice of time range can influence even the shape of the transaction and its informees.
+So if the synchronizer ordered the requests according to the chosen record times,
+transactions with short ledger time ranges would likely be rejected because they are out of order.
+
+As a result, a transaction may non-consumingly use a contract at a LET that is after the LET of the transaction that archives the contract.
+For example, the asset owner Alice exhibits her locked asset to Vivian while the lock owner Bob unlocks the asset.
+In the following script, Alice picks a later LET than Bob, but Alice's transaction is ordered before Bob.
+
+<LedgerModelSimpleAssetlockexhibitunlock />
+
+The resulting ledger is valid, even though `TX 2` with LET `05:00:00` appears before `TX 3` with LET `04:59:59`.
+
+<a id="da-ledger-lock-exhibit-unlock" />
+
+{/* https://lucid.app/lucidchart/fc3ddca0-334c-4430-8e9d-f1057646f073/edit */}
+
+<img src="/images/docs_website/lock-exhibit-unlock-asset.svg" className="align-center" style={{width: "100.0%"}} alt="The virtual shared ledger for the lock-exhibit-unlock workflow" />
+
+
+## Preparation and record time
+
+**Preparation time** and **record time** are two further properties of a transaction.
+Preparation time represents when the Ledger API commands have been translated into a Daml transaction, e.g., as part of the [`PrepareSubmission`](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission) step.
+
+The record time is the timestamp assigned by the synchronizer in the underlying Canton protocol.
 The record time should be an intuitive representation of "real time",
-but the Daml abstract ledger model does not prescribe exactly how to assign the record time.
-Each persistence technology might use a different way of representing time in a distributed setting.
+but the Canton Ledger Model does not prescribe exactly how synchronizers assign the record time.
 
-## Guarantees
+### Bounded skew
 
-The ledger time of a valid transaction `TX` must fulfill the following rules:
+The bounded skew guarantee binds the ledger time and preparation time of a transaction to its record time, and vice versa.
+To that end, the [dynamic synchronizer parameters](/global-synchronizer/extension-synchronizers/synchronizer-operations#manage-dynamic-synchronizer-parameters) define bounds on the admissible skew, the so-called **preparation-time record-time tolerance** and **ledger-time record-time tolerance**.
 
-1. **Causal monotonicity**: for any action (create, exercise, fetch, lookup) in `TX`
-   on a contract `C`, `lt_TX >= lt_C`,
-   where `lt_C` is the ledger time of the transaction that created `C`.
+<Callout icon="book-open">
 
-1. **Bounded skew**: `rt_TX - skew_min <= lt_TX <= rt_TX + skew_max`,
-   where `skew_min` and `skew_max` are parameters defined by the ledger.
+**Definition: Bounded skew**
 
-Apart from that, no other guarantees are given on the ledger time.
-In particular, neither the ledger time nor the record time need to be monotonically increasing.
+* The preparation time of a transaction may deviate from its record time by at most the preparation-time record-time tolerance.
+* The ledger effective time of a transaction may deviate from its record time by at most the ledger-time record-time tolerance.
 
-Time has therefore to be considered slightly fuzzy in Daml, with the fuzziness depending on the skew parameters.
-Daml applications should not interpret the value returned by [getTime](/appdev/reference/daml-language-reference#gettime) as a precise timestamp.
+</Callout>
 
-## Assign Ledger Time
+If we assume that the synchronizer's clock is close to "real time",
+the bounded skew ensures that the ledger effective time is also close to "real time", subject to the ledger-time record-time tolerance.
+Therefore, Daml applications should not interpret the value returned by [getTime](/appdev/reference/daml-language-reference#gettime) as a precise timestamp,
+but must consider such time readings to be slightly fuzzy.
 
-The ledger time is assigned automatically by the participant.
-In most cases, Daml applications will not need to worry about ledger time and record time at all.
+The skew bound for preparation times is typically larger than for LET.
+The Canton protocol uses the preparation time only internally, for example as a reference point for deduplication time bounds.
+The preparation time of an accepted transaction is thus not exposed on the Ledger API's updates.
 
-For reference, this section describes the details of how the ledger time is currently assigned.
-The algorithm is not part of the definition of time in Daml, and may change in the future.
+## Causally consistent ACS
 
-1. When submitting commands over the Ledger API,
-   users can optionally specify a `min_ledger_time_rel` or `min_ledger_time_abs` argument.
-   This defines a lower bound for the ledger time in relative and absolute terms, respectively.
+The Ledger Model does not prescribe or constrain how record times are assigned to transactions.
+In particular, record times need not increase monotonically with the ledger execution order.
+Therefore, querying the set of active contracts at a given record time may give unexpected results.
 
-1. The ledger time is set to the highest of the following values:
+<Info>
+In a single synchronizer setting, the Canton protocol currently ensures that the record time increases monotonically with the ledger execution order on the virtual shared ledger.
+In a multi-synchronizer setting, this need not be the case.
+This will be explored in detail in the [causality section](/overview/reference/ledger-model/causality).
+</Info>
 
-   1. `max(lt_C_1, ..., lt_C_n)`, the maximum ledger time of all contracts used by the given transaction
-   1. `t_p`, the local time on the participant
-   1. `t_p + min_ledger_time_rel`, if `min_ledger_time_rel` is given
-   1. `min_ledger_time_abs`, if `min_ledger_time_abs` is given
+For example, consider the following Ledger with asset locking where the lock holder Bob unlocks the asset almost instantaneously.
+Transaction `TX 1`'s record time (RT) at `00:00:05` is after `TX 2`'s record time at `00:00:03`.
 
-1. Since the set of commands used by a given transaction can depend on the chosen time,
-   the above process might need to be repeated until a suitable ledger time is found.
+{/* https://lucid.app/lucidchart/85286493-c819-4fc5-af04-4823928ba787/edit */}
 
-1. If no suitable ledger time is found after 3 iterations, the submission is rejected.
-   This can happen if there is contention around a contract,
-   or if the transaction uses a very fine-grained control flow based on time.
+<img src="/images/docs_website/lock-unlock-asset-record-time.svg" className="align-center" style={{width: "100.0%"}} alt="A virtual shared ledger for the lock-unlock workflow with out-of-order record times" />
 
-1. At this point, the ledger time may lie in the future (e.g., if a large value for `min_ledger_time_rel` was given).
-   The participant waits until `lt_TX - transaction_latency` before it submits the transaction to the ledger -
-   the intention is that the transaction is recorded at `lt_TX == rt_TX`.
+If we are interested in Alice's assets that are active at the record time `00:00:04`, then both contracts #1 and #3 satisfy this condition:
+* Contract #1, Alice's asset before locking, is created at `00:00:01` and archived at `00:00:05`.
+* Contract #3, Alice's asset after locking is created at `00:00:03` and not archived at all.
 
-Use the parameters `min_ledger_time_rel` and `min_ledger_time_abs` if you expect that
-command interpretation will take a considerate amount of time, such that by
-the time the resulting transaction is submitted to the ledger, its assigned ledger time is not valid anymore.
-Note that these parameters can only make sure that the transaction arrives roughly at `rt_TX` at the ledger.
-If a subsequent validation on the ledger takes longer than `skew_max`,
-the transaction will still be rejected and you'll have to ask your ledger operator to increase the `skew_max` time model parameter.
+Yet, this result violates causality, as the creation of #3 in `TX 2` depends on #1 being archived in `TX 1` with the locked contract #2 witnessing the dependency.
+So a query by record time is not adequate to determine Alice's wealth: 
+She might wrongly believe that she owns assets worth 2 CHF.
 
+In contrast, querying the set of active contracts at a given LET gives a causally consistent result thanks to causal time monotonicity.
+No matter what LETs the transactions in the lock-unlock workflow have, only one asset of Alice is considered as active at any LET for a valid Ledger:
+Contract #1 from `00:00:00` to `00:00:02`, #2 from `00:00:02` to `00:00:04` and #3 from `00:00:04` onwards.
+
+<Note>
+Causal consistency is ensured only for creations and archivals.
+Using a contract non-consumingly does not establish causality.
+For example, in the [above lock-exhibit-archive ledger](#da-ledger-lock-exhibit-unlock), 
+`TX 2` non-consumingly uses the contract #2 at LET `05:00:00` even though contract #2 does not appear as active at this LET according to the above query, 
+because `TX 3` already archives #2 at LET `04:59:59`.
+</Note>
+
+## Assigning times
+
+The Ledger Model does not prescribe how the Canton protocol precisely assigns timestamps.
+For reference, this section nevertheless describes the details of how the implementation assigns them,
+to help with debugging cases where command submissions fail due to time problems.
+
+<Note>
+Applications must not rely on this assignment mechanism for safety or security.
+The Canton protocol does not validate that preparation time and LET have been chosen according to this protocol.
+Moreover, this algorithm may change in the future without notice.
+</Note>
+
+In most cases, Daml applications do not need to worry about preparation time, LET, and record time at all.
+
+### Interactive submissions
+
+For a submission via the [interactive submission service](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice), the times are assigned by the following process:
+
+1. A `PrepareSubmission` request can optionally specify a lower bound on the preparation time via the [`min_ledger_time_rel` or `min_ledger_time_abs` fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#com-daml-ledger-api-v2-interactive-minledgertime).
+   This defines a lower bound for the preparation time in relative and absolute terms, respectively.
+
+1. The preparing participant node sets the preparation time to the highest of the following values:
+
+   * `t_p`, the local time on the participant
+   * `t_p + min_ledger_time_rel`, if `min_ledger_time_rel` is given
+   * `min_ledger_time_abs`, if `min_ledger_time_abs` is given
+   
+   {/* TODO: https://github.com/DACH-NY/canton/issues/25311 Update this section once input contracts affect the lower bounds */}
+   
+   This preparation time is also used as the tentative LET of the transaction for the purpose of observing LET properties via `getTime`, `isLedgerTimeLE`, etc.
+   Daml interpretation keeps track of the largest interval of LETs containting the preparation time that would have resulted in the same interpretation, the so-called Ledger time boundary.
+   For example, with tentative LET `05:00:00`, `getTime` returns the `05:00:00` and shrinks the Ledger time boundary to the one-point interval `[05:00:00, 05:00:00]`.
+   And `isLedgerTimeLE 10:00:00` returns the result of comparing the given bound against the tentative LET, i.e., `true`, and constrains the Ledger time boundary to the interval `[MIN_VALUE, 10:00:00]`.
+
+   If the tentative LET violates causal time monotonicity for one of the input contracts,
+   the tentative LET is increased to the maximum LCT of the inputs and interpretation is restarted.
+   If no suitable ledger time is found after 3 iterations, the submission is rejected.
+   
+   The Ledger time boundary is returned in the [prepared submission's metadata fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#com-daml-ledger-api-v2-interactive-metadata) `min_ledger_effective_time` and `max_ledger_effective_time`
+
+1. An `ExecuteSubmission` request carries the Ledger time boundary from the prepare step.
+   Additionally, the user can specify a lower bound on the ledger time via the [`min_ledger_time_rel` or `min_ledger_time_abs` fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/executesubmission#com-daml-ledger-api-v2-interactive-minledgertime).
+   
+1. The executing participant node sets the LET for the transaction to the highest of the following values.
+
+   * `t_p`, the local time on the participant
+   * `min_ledger_effective_time` from the prepared submission
+   * `t_p + min_ledger_time_rel`, if `min_ledger_time_rel` is given
+   * `min_ledger_time_abs`, if `min_ledger_time_abs` is given
+
+   Before submitting the request to the synchronizer, it checks that the no input contract's ledger create times is after the chosen LET.
+   
+1. When the Canton synchronizer processes the request, the sequencers assign the record time to the request.
+
+### Command service submissions
+
+For a submission via the [command service](/reference/protobuf/operations/com-daml-ledger-api-v2/commandservice), 
+the process is essentially the same as for interactive submissions except for the following:
+
+* There is no separation between preparation and execution.
+  The same `min_ledger_time_rel` and `min_ledger_time_abs` parameters are used for both parts.
+  
+* Before submission to the synchronizer, the participant buffers the submission until its local clock has advanced to the chosen LET.
+  The intention is that the transaction is recorded at a record time close to the LET, to not violate the bounded skew.
+  
 {/* COPIED_END */}
