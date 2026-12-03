@@ -9,7 +9,7 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 
 {/* GENERATED_CANTON_METRICS_START */}
 
-{/* GENERATED_FROM source="digital-asset/canton" ref="v3.7.5" asset="canton-open-source-3.7.5.tar.gz" digest="sha256:85309879687028073fa44b8748e44d4539b272ec58924d0c49548efc3c02447e" participant_metric_count="283" sequencer_metric_count="174" mediator_metric_count="65" */}
+{/* GENERATED_FROM source="digital-asset/canton" ref="v3.8.0" asset="canton-open-source-3.8.0.tar.gz" digest="sha256:31905988ae3d3470ee0412ee912a03a78c72236737f925d08c401cc342e040c7" participant_metric_count="300" sequencer_metric_count="195" mediator_metric_count="76" */}
 
 ## Participant Metrics
 
@@ -76,11 +76,81 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Type**: timer
 > - **Qualification**: Debug
 
+### daml.db-storage.indexer.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.db-storage.indexer.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.db-storage.indexer.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.db-storage.indexer.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.indexer.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
 ### daml.db-storage.internal_contract_ids_cache_size
 
 > - **Summary**: Size of the internal contract IDs cache
 > - **Description**: The number of entries in the internal contract IDs cache.
 > - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.db-storage.ledger-api-server.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.db-storage.ledger-api-server.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
 > - **Qualification**: Debug
 
 ### daml.db-storage.write.executor.exectime
@@ -294,6 +364,13 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Description**:
 > - **Type**: histogram
 > - **Qualification**: Debug
+
+### daml.participant.api.commands.completion
+
+> - **Summary**: The time to complete a command from submission to result.
+> - **Description**: Measuring the full command lifecycle from submission to completion.
+> - **Type**: timer
+> - **Qualification**: Latency
 
 ### daml.participant.api.commands.delayed_submissions
 
@@ -816,6 +893,13 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Type**: counter
 > - **Qualification**: Traffic
 
+### daml.participant.api.lapi.streams.hosted_parties_sent
+
+> - **Summary**: The number of hosted parties sent by the ledger api.
+> - **Description**: The total number of hosted parties sent over the ledger api streams to all clients.
+> - **Type**: counter
+> - **Qualification**: Traffic
+
 ### daml.participant.api.lapi.streams.updates_sent
 
 > - **Summary**: The number of the updates sent over the ledger api.
@@ -894,6 +978,13 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Qualification**: Debug
 
 ### daml.participant.api.services.highest_offset_before_or_first_at
+
+> - **Summary**: The time to execute an index service operation.
+> - **Description**: The index service is an internal component responsible for access to the index db data. Its operations are invoked whenever a client request received over the ledger api requires access to the index db. This metric captures time statistics of such operations.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.participant.api.services.hosted_parties
 
 > - **Summary**: The time to execute an index service operation.
 > - **Description**: The index service is an internal component responsible for access to the index db data. Its operations are invoked whenever a client request received over the ledger api requires access to the index db. This metric captures time statistics of such operations.
@@ -1635,6 +1726,16 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Type**: gauge
 > - **Qualification**: Debug
 
+### daml.participant.traffic-enforcement.completions\*
+
+> - **Summary**: Number of completions processed by traffic enforcement
+> - **Description**: The number of Ledger API completions traffic enforcement processed, labeled by outcome and, where applicable, reason.
+> - **Type**: meter
+> - **Qualification**: Traffic
+> - **Labels**:
+>   - **traffic_enforcement_outcome**: The outcome of processing the completion: charged, skipped or failed.
+>   - **traffic_enforcement_reason**: Why the completion wasn't charged, present only for skipped completions.
+
 ### daml.participant.traffic-enforcement.decisions\*
 
 > - **Summary**: Number of enforcement decisions made
@@ -1674,6 +1775,26 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Qualification**: Traffic
 > - **Labels**:
 >   - **table**: The pruned table.
+
+### daml.participant.traffic-enforcement.uncharged-completion-cost\*
+
+> - **Summary**: Traffic cost of completions that weren't charged
+> - **Description**: The total traffic cost of completions that traffic enforcement recorded without charging an account, labeled by reason and acting party category.
+> - **Type**: meter
+> - **Qualification**: Traffic
+> - **Labels**:
+>   - **traffic_enforcement_reason**: Why the completion wasn't charged.
+>   - **traffic_enforcement_act_as_category**: Which kind of acting parties the completion had.
+
+### daml.participant.traffic-enforcement.uncharged-completions\*
+
+> - **Summary**: Number of completions with a positive cost that weren't charged
+> - **Description**: The number of completions with a positive traffic cost that traffic enforcement recorded without charging an account, labeled by reason and acting party category.
+> - **Type**: meter
+> - **Qualification**: Traffic
+> - **Labels**:
+>   - **traffic_enforcement_reason**: Why the completion wasn't charged.
+>   - **traffic_enforcement_act_as_category**: Which kind of acting parties the completion had.
 
 ### daml.participant.transaction-node.acting-parties
 
@@ -1863,6 +1984,13 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Description**: This metric indicates the number of gRPC requests that have been sent on this connection.
 > - **Type**: counter
 > - **Qualification**: Saturation
+
+### daml.sequencer-client.sequencer-connection-pool.sequencer-penalty
+
+> - **Summary**: Penalty of a sequencer
+> - **Description**: The penalty is a number that indicates how stable and responsive a sequencer is. When adverse events are observed on a connection, a penalty is applied to the associated sequencer. When asked for connections, the connection pool will sort the candidates according to their sequencer penalties and choose the lower ones, picking randomly among ties. Penalties decay exponentially over time, so that a sequencer that was previously penalized can recover and be selected again. A value of 0 indicates no penalty.
+> - **Type**: gauge
+> - **Qualification**: Errors
 
 ### daml.sequencer-client.sequencer-connection-pool.subscription-health
 
@@ -2097,11 +2225,81 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Type**: timer
 > - **Qualification**: Debug
 
+### daml.db-storage.indexer.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.db-storage.indexer.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.db-storage.indexer.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.db-storage.indexer.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.indexer.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
 ### daml.db-storage.internal_contract_ids_cache_size
 
 > - **Summary**: Size of the internal contract IDs cache
 > - **Description**: The number of entries in the internal contract IDs cache.
 > - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.db-storage.ledger-api-server.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.db-storage.ledger-api-server.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
 > - **Qualification**: Debug
 
 ### daml.db-storage.write.executor.exectime
@@ -2282,6 +2480,13 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Description**: This metric indicates the number of gRPC requests that have been sent on this connection.
 > - **Type**: counter
 > - **Qualification**: Saturation
+
+### daml.sequencer-client.sequencer-connection-pool.sequencer-penalty
+
+> - **Summary**: Penalty of a sequencer
+> - **Description**: The penalty is a number that indicates how stable and responsive a sequencer is. When adverse events are observed on a connection, a penalty is applied to the associated sequencer. When asked for connections, the connection pool will sort the candidates according to their sequencer penalties and choose the lower ones, picking randomly among ties. Penalties decay exponentially over time, so that a sequencer that was previously penalized can recover and be selected again. A value of 0 indicates no penalty.
+> - **Type**: gauge
+> - **Qualification**: Errors
 
 ### daml.sequencer-client.sequencer-connection-pool.subscription-health
 
@@ -3037,11 +3242,81 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Type**: timer
 > - **Qualification**: Debug
 
+### daml.sequencer.db-storage.indexer.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.sequencer.db-storage.indexer.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.sequencer.db-storage.indexer.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.sequencer.db-storage.indexer.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.sequencer.db-storage.indexer.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
 ### daml.sequencer.db-storage.internal_contract_ids_cache_size
 
 > - **Summary**: Size of the internal contract IDs cache
 > - **Description**: The number of entries in the internal contract IDs cache.
 > - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.sequencer.db-storage.ledger-api-server.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.sequencer.db-storage.ledger-api-server.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.sequencer.db-storage.ledger-api-server.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.sequencer.db-storage.ledger-api-server.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.sequencer.db-storage.ledger-api-server.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
 > - **Qualification**: Debug
 
 ### daml.sequencer.db-storage.write.executor.exectime
@@ -3312,11 +3587,81 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Type**: timer
 > - **Qualification**: Debug
 
+### daml.db-storage.indexer.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.db-storage.indexer.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.db-storage.indexer.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.db-storage.indexer.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.indexer.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
 ### daml.db-storage.internal_contract_ids_cache_size
 
 > - **Summary**: Size of the internal contract IDs cache
 > - **Description**: The number of entries in the internal contract IDs cache.
 > - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.exectime
+
+> - **Summary**: Execution time metric for database tasks
+> - **Description**: The time a task is running on the database is measured using this metric.
+> - **Type**: timer
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.load
+
+> - **Summary**: Load of database pool
+> - **Description**: Database queries run as tasks on an async executor. This metric shows the current number of queries running in parallel divided by the number database connections for this database connection pool.
+> - **Type**: gauge
+> - **Qualification**: Saturation
+
+### daml.db-storage.ledger-api-server.executor.queued
+
+> - **Summary**: Number of database access tasks waiting in queue
+> - **Description**: Database access tasks get scheduled in this queue and get executed using one of the existing asynchronous sessions. A large queue indicates that the database connection is not able to deal with the large number of requests. Note that the queue has a maximum size. Tasks that do not fit into the queue will be retried, but won't show up in this metric.
+> - **Type**: counter
+> - **Qualification**: Saturation
+
+### daml.db-storage.ledger-api-server.executor.running
+
+> - **Summary**: Number of database access tasks currently running
+> - **Description**: Database access tasks run on an async executor. This metric shows the current number of tasks running in parallel.
+> - **Type**: gauge
+> - **Qualification**: Debug
+
+### daml.db-storage.ledger-api-server.executor.waittime
+
+> - **Summary**: Scheduling time metric for database tasks
+> - **Description**: Every database query is scheduled using an asynchronous executor with a queue. The time a task is waiting in this queue is monitored using this metric.
+> - **Type**: timer
 > - **Qualification**: Debug
 
 ### daml.db-storage.write.executor.exectime
@@ -3571,6 +3916,13 @@ For the metric types referenced below, see the [relevant Prometheus documentatio
 > - **Description**: This metric indicates the number of gRPC requests that have been sent on this connection.
 > - **Type**: counter
 > - **Qualification**: Saturation
+
+### daml.sequencer-client.sequencer-connection-pool.sequencer-penalty
+
+> - **Summary**: Penalty of a sequencer
+> - **Description**: The penalty is a number that indicates how stable and responsive a sequencer is. When adverse events are observed on a connection, a penalty is applied to the associated sequencer. When asked for connections, the connection pool will sort the candidates according to their sequencer penalties and choose the lower ones, picking randomly among ties. Penalties decay exponentially over time, so that a sequencer that was previously penalized can recover and be selected again. A value of 0 indicates no penalty.
+> - **Type**: gauge
+> - **Qualification**: Errors
 
 ### daml.sequencer-client.sequencer-connection-pool.subscription-health
 
