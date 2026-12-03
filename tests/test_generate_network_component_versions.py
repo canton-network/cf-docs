@@ -40,6 +40,7 @@ def dashboard_snapshot(*, generated_at: str, splice_version: str) -> dict:
             "endpoint": f"scan.{network_key}.example",
             "cantonVersion": "3.5.1",
             "cantonReleaseLineBranch": "release-line-0.6",
+            "preparationTimeRecordTimeTolerance": "24 hours",
         }
 
     return {
@@ -210,7 +211,10 @@ def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
             "devnet": {
                 "name": "DevNet",
                 "endpoint": "scan.dev.example",
-                "substitutions": {"version": "0.6.14"},
+                "substitutions": {
+                    "version": "0.6.14",
+                    "preparation_time_record_time_tolerance": "24 hours",
+                },
             }
         },
         "repositories": {
@@ -236,8 +240,15 @@ def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
     assert snapshot["spliceVersion"] == "0.6.14"
     assert snapshot["cantonVersion"] == "3.5.10"
     assert snapshot["cantonReleaseLineBranch"] == "release-line-0.6.14"
+    assert snapshot["preparationTimeRecordTimeTolerance"] == "24 hours"
     assert snapshot["preservedFromPrevious"] is True
     assert snapshot["sources"]["preservedFromPrevious"] is True
+
+    # Without a previous tolerance, preserving would publish the raw substitution token.
+    del existing_config["versions"]["devnet"]["substitutions"][
+        module.PREPARATION_TOLERANCE_SUBSTITUTION
+    ]
+    assert module.network_snapshot_from_existing(existing_config, "devnet") is None
 
 
 def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> None:
@@ -258,7 +269,10 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
             "devnet": {
                 "name": "DevNet",
                 "endpoint": "scan.dev.example",
-                "substitutions": {"version": "0.6.14"},
+                "substitutions": {
+                    "version": "0.6.14",
+                    "preparation_time_record_time_tolerance": "24 hours",
+                },
             },
         },
         "repositories": {
@@ -757,3 +771,67 @@ def test_fetch_latest_wallet_gateway_version_paginates_releases(monkeypatch) -> 
         f"{module.WALLET_GATEWAY_RELEASES_URL}?per_page=100&page=2",
         f"{module.WALLET_GATEWAY_RELEASES_URL}?per_page=100&page=3",
     ]
+
+
+SV_APP_CONFIG_EXCERPT = """
+    cantonIdentifierConfig: Option[SvCantonIdentifierConfig] = None,
+    // Defaults to 24h to allow for 24h between preparation and execution of an externally signed transaction
+    preparationTimeRecordTimeTolerance: NonNegativeFiniteDuration =
+      NonNegativeFiniteDuration.ofHours(24),
+    mediatorDeduplicationTimeout: NonNegativeFiniteDuration = NonNegativeFiniteDuration.ofHours(48),
+"""
+
+
+def test_parse_preparation_time_record_time_tolerance_reads_sv_app_default() -> None:
+    module = load_script_module()
+
+    assert module.parse_preparation_time_record_time_tolerance(SV_APP_CONFIG_EXCERPT) == "24 hours"
+    assert (
+        module.parse_preparation_time_record_time_tolerance(
+            "preparationTimeRecordTimeTolerance: NonNegativeFiniteDuration = "
+            "NonNegativeFiniteDuration.ofMinutes(1),"
+        )
+        == "1 minute"
+    )
+    with pytest.raises(RuntimeError, match="preparationTimeRecordTimeTolerance"):
+        module.parse_preparation_time_record_time_tolerance("mediatorDeduplicationTimeout = 48h")
+
+
+def test_fetch_preparation_time_record_time_tolerance_reads_release_line(monkeypatch) -> None:
+    module = load_script_module()
+    seen_urls: list[str] = []
+
+    def fake_fetch_text(url: str, timeout: float) -> str:
+        seen_urls.append(url)
+        return SV_APP_CONFIG_EXCERPT
+
+    monkeypatch.setattr(module, "fetch_text", fake_fetch_text)
+
+    value, source_url = module.fetch_preparation_time_record_time_tolerance("0.10.4", 1.0)
+    assert value == "24 hours"
+    assert seen_urls == [
+        f"{module.SPLICE_RAW_BASE_URL}/release-line-0.10.4/{module.SV_APP_CONFIG_PATH}"
+    ]
+    assert source_url.endswith(f"/blob/release-line-0.10.4/{module.SV_APP_CONFIG_PATH}")
+
+
+def test_build_config_publishes_preparation_time_record_time_tolerance() -> None:
+    module = load_script_module()
+    snapshot = dashboard_snapshot(generated_at="2026-12-01T00:00:00+00:00", splice_version="0.10.4")
+    snapshot["networks"]["devnet"]["preparationTimeRecordTimeTolerance"] = "12 hours"
+    existing_config = {
+        "versions": {
+            network_key: {"substitutions": {module.PREPARATION_TOLERANCE_SUBSTITUTION: "48 hours"}}
+            for network_key in module.NETWORK_ORDER
+        },
+        "repositories": {},
+    }
+
+    config = module.build_config(existing_config, snapshot)
+
+    assert {
+        network_key: config["versions"][network_key]["substitutions"][
+            module.PREPARATION_TOLERANCE_SUBSTITUTION
+        ]
+        for network_key in module.NETWORK_ORDER
+    } == {"mainnet": "24 hours", "testnet": "24 hours", "devnet": "12 hours"}

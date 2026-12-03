@@ -77,6 +77,15 @@ SPLICE_REPOSITORY_URL = "https://github.com/canton-network/splice"
 CANTON_VERSION_SOURCE_REPO_URL = SPLICE_REPOSITORY_URL
 SPLICE_RAW_BASE_URL = "https://raw.githubusercontent.com/canton-network/splice"
 CANTON_SOURCES_PATH = "nix/canton-sources.json"
+# The SV app reconciles the synchronizer's preparationTimeRecordTimeTolerance to this default.
+SV_APP_CONFIG_PATH = (
+    "apps/sv/src/main/scala/org/lfdecentralizedtrust/splice/sv/config/SvAppConfig.scala"
+)
+PREPARATION_TOLERANCE_SUBSTITUTION = "preparation_time_record_time_tolerance"
+PREPARATION_TOLERANCE_RE = re.compile(
+    r"preparationTimeRecordTimeTolerance\s*:\s*NonNegativeFiniteDuration\s*=\s*"
+    r"NonNegativeFiniteDuration\.of(?P<unit>Days|Hours|Minutes|Seconds)\((?P<amount>\d+)\)"
+)
 WALLET_GATEWAY_RELEASE_REPO = "canton-network/wallet"
 WALLET_GATEWAY_RELEASE_TAG_PREFIX = "@canton-network/wallet-gateway-remote@"
 WALLET_GATEWAY_RELEASES_URL = (
@@ -159,6 +168,11 @@ def request_url(url: str, timeout: float):
 def fetch_json(url: str, timeout: float) -> dict:
     with request_url(url, timeout) as response:
         return json.load(response)
+
+
+def fetch_text(url: str, timeout: float) -> str:
+    with request_url(url, timeout) as response:
+        return response.read().decode("utf-8")
 
 
 def fetch_manifest_json(url: str, timeout: float) -> dict:
@@ -301,6 +315,30 @@ def fetch_canton_version_from_splice_release_line(
     if not canton_version:
         raise RuntimeError(f"Missing version in {url}")
     return canton_version, branch, splice_blob_file_url(branch, CANTON_SOURCES_PATH)
+
+
+def parse_preparation_time_record_time_tolerance(sv_app_config_source: str) -> str:
+    """Render the SV app's default preparationTimeRecordTimeTolerance, e.g. "24 hours"."""
+    match = PREPARATION_TOLERANCE_RE.search(sv_app_config_source)
+    if match is None:
+        raise RuntimeError(
+            f"Cannot find the preparationTimeRecordTimeTolerance default in {SV_APP_CONFIG_PATH}"
+        )
+    amount = int(match.group("amount"))
+    unit = match.group("unit").lower()
+    return f"{amount} {unit.removesuffix('s') if amount == 1 else unit}"
+
+
+def fetch_preparation_time_record_time_tolerance(
+    splice_version: str,
+    timeout: float,
+) -> tuple[str, str]:
+    branch = splice_release_line_branch(splice_version)
+    source = fetch_text(splice_raw_file_url(branch, SV_APP_CONFIG_PATH), timeout)
+    return (
+        parse_preparation_time_record_time_tolerance(source),
+        splice_blob_file_url(branch, SV_APP_CONFIG_PATH),
+    )
 
 
 def fetch_latest_dpm_version(timeout: float) -> str:
@@ -487,10 +525,15 @@ def updated_release_url(release_version: str) -> str:
     return f"https://github.com/canton-network/splice/releases/tag/{release_version}"
 
 
-def update_substitutions(existing: dict, release_version: str) -> dict:
+def update_substitutions(
+    existing: dict,
+    release_version: str,
+    preparation_time_record_time_tolerance: str,
+) -> dict:
     substitutions = dict(existing)
     substitutions.update(
         {
+            PREPARATION_TOLERANCE_SUBSTITUTION: preparation_time_record_time_tolerance,
             "version": release_version,
             "version_literal": release_version,
             "chart_version_literal": release_version,
@@ -523,6 +566,9 @@ def collect_network_snapshot(network_key: str, timeout: float) -> dict:
     canton_version, canton_release_line_branch, canton_sources_url = (
         fetch_canton_version_from_splice_release_line(observed_release, timeout)
     )
+    preparation_tolerance, sv_app_config_url = fetch_preparation_time_record_time_tolerance(
+        observed_release, timeout
+    )
 
     return {
         "displayName": urls["display_name"],
@@ -530,9 +576,11 @@ def collect_network_snapshot(network_key: str, timeout: float) -> dict:
         "spliceVersion": observed_release,
         "cantonVersion": canton_version,
         "cantonReleaseLineBranch": canton_release_line_branch,
+        "preparationTimeRecordTimeTolerance": preparation_tolerance,
         "sources": {
             "infoUrl": urls["info_url"],
             "cantonSourcesUrl": canton_sources_url,
+            "svAppConfigUrl": sv_app_config_url,
         },
     }
 
@@ -558,7 +606,8 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
     )
     canton_version = str(canton_mapping.get("externalVersion") or "")
     canton_release_line_branch = str(canton_mapping.get("branch") or "")
-    if not splice_version:
+    preparation_tolerance = substitutions.get(PREPARATION_TOLERANCE_SUBSTITUTION)
+    if not splice_version or not preparation_tolerance:
         return None
 
     existing_sources = (
@@ -567,6 +616,7 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
     sources = {
         "infoUrl": existing_sources.get("infoUrl", urls["info_url"]),
         "cantonSourcesUrl": existing_sources.get("cantonSourcesUrl", ""),
+        "svAppConfigUrl": existing_sources.get("svAppConfigUrl", ""),
         "preservedFromPrevious": True,
     }
     return {
@@ -575,6 +625,7 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
         "spliceVersion": splice_version,
         "cantonVersion": canton_version,
         "cantonReleaseLineBranch": canton_release_line_branch,
+        "preparationTimeRecordTimeTolerance": str(preparation_tolerance),
         "sources": sources,
         "preservedFromPrevious": True,
     }
@@ -632,6 +683,7 @@ def build_versions(existing_config: dict, snapshot: dict) -> dict:
             "substitutions": update_substitutions(
                 existing_substitutions,
                 network["spliceVersion"],
+                network["preparationTimeRecordTimeTolerance"],
             ),
         }
     return versions
@@ -739,6 +791,12 @@ def build_source_contract(snapshot: dict) -> dict:
             "Use the observed Splice version from the network /info endpoint, derive the "
             "matching canton-network/splice release-line branch, then read version from "
             "nix/canton-sources.json."
+        ),
+        PREPARATION_TOLERANCE_SUBSTITUTION: (
+            "Use the observed Splice version from the network /info endpoint, derive the "
+            "matching canton-network/splice release-line branch, then read the "
+            f"preparationTimeRecordTimeTolerance default from {SV_APP_CONFIG_PATH}. The SV "
+            "app reconciles the synchronizer parameter to this value."
         ),
         "damlSdk": (
             "For each network, read its moving mainnet, testnet, or devnet tag from "
