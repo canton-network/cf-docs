@@ -16,6 +16,7 @@ import summarize_version_changes
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NETWORK_VARIABLE_TAB_PAGES = (
+    "docs-main/appdev/deep-dives/external-signing.mdx",
     "docs-main/appdev/deep-dives/token-standard.mdx",
     "docs-main/global-synchronizer/deployment/kubernetes-deployment.mdx",
     "docs-main/global-synchronizer/deployment/onboarding-process.mdx",
