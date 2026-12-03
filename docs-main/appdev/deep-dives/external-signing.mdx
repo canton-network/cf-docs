@@ -2,6 +2,7 @@
 title: "External Signing"
 description: "Use external cryptographic keys to sign Canton transactions - overview, onboarding, and submission"
 ---
+{/* Generated from /src/appdev/deep-dives/external-signing.mdx by `npm run generate:network-variable-tabs`. Edit that file, not this one. */}
 
 {/* COPIED_START source="canton:docs-open/src/sphinx/sdk/tutorials/app-dev/external_signing_overview.rst@5f96e9893" hash="0f8c62b0" */}
 
@@ -97,3 +98,40 @@ Note that the signature is a commitment to the entire transaction output, not ju
 How to submit commands using an external signing key is covered in the following tutorials: [Create a contract using external signing](/appdev/deep-dives/external-signing-transactions-part-1); [Exercise a choice on a contract using external signing](/appdev/deep-dives/external-signing-transactions-part-2)
 
 {/* COPIED_END */}
+
+## Time limit between prepare and execute
+
+An externally signed transaction must be executed within a limited time after it was prepared. Two dynamic synchronizer parameters set the limit:
+
+- `preparationTimeRecordTimeTolerance` bounds how far the record time, at which the synchronizer sequences the transaction, may be from the preparation time assigned in the prepare step. It is the time you have to collect the signatures and call execute.
+- `ledgerTimeRecordTimeTolerance` bounds how far the record time may be from the ledger time. It matters only if the transaction depends on ledger time, for example because it calls `getTime`, and is short: 1 minute by default. See [Working with time](/appdev/modules/m3-working-with-time).
+
+To make a prepared transaction expire sooner, set `max_record_time` in the prepare request.
+
+<Tabs>
+
+<Tab title="DevNet (0.10.4)">
+
+On this network, `preparationTimeRecordTimeTolerance` is 24 hours: the default of the SV app in the Splice version that the network runs.
+
+</Tab>
+
+<Tab title="TestNet (0.10.3)">
+
+On this network, `preparationTimeRecordTimeTolerance` is 24 hours: the default of the SV app in the Splice version that the network runs.
+
+</Tab>
+
+<Tab title="MainNet (0.10.2)">
+
+On this network, `preparationTimeRecordTimeTolerance` is 24 hours: the default of the SV app in the Splice version that the network runs.
+
+</Tab>
+
+</Tabs>
+
+Canton Coin end-user transactions, including all token standard operations, remain valid for this whole window ([CIP-0107](https://github.com/canton-foundation/cips/blob/main/cip-0107/cip-0107.md)). Transactions that create a validator reward coupon depend on the current round and must be executed within about 10 minutes; see the [execution window for traffic purchases](/global-synchronizer/deployment/synchronizer-traffic#execution-window).
+
+### Configuration for SV operators
+
+The SV app sets `preparationTimeRecordTimeTolerance` from its configuration key `canton.sv-apps.<sv>.preparation-time-record-time-tolerance`. The `mediator-deduplication-timeout` in the same section must be at least twice that value. The SV app's `ReconcileDynamicSynchronizerParametersTrigger` waits until an increase is safe before applying it, as the Canton console command [`set_preparation_time_record_time_tolerance`](/global-synchronizer/reference/canton-console-commands#topology.synchronizer_parameters.set_preparation_time_record_time_tolerance) does. The synchronizer parameters are shared by all SVs, so change these keys only as a coordinated change across all SVs.
