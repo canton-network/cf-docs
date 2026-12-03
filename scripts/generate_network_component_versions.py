@@ -325,8 +325,8 @@ def parse_preparation_time_record_time_tolerance(sv_app_config_source: str) -> s
             f"Cannot find the preparationTimeRecordTimeTolerance default in {SV_APP_CONFIG_PATH}"
         )
     amount = int(match.group("amount"))
-    unit = match.group("unit").lower().removesuffix("s")
-    return f"{amount} {unit}" if amount == 1 else f"{amount} {unit}s"
+    unit = match.group("unit").lower()
+    return f"{amount} {unit.removesuffix('s') if amount == 1 else unit}"
 
 
 def fetch_preparation_time_record_time_tolerance(
@@ -528,16 +528,12 @@ def updated_release_url(release_version: str) -> str:
 def update_substitutions(
     existing: dict,
     release_version: str,
-    preparation_time_record_time_tolerance: str | None = None,
+    preparation_time_record_time_tolerance: str,
 ) -> dict:
     substitutions = dict(existing)
-    # Keep the previous value when the SV app config could not be read.
-    if preparation_time_record_time_tolerance:
-        substitutions[PREPARATION_TOLERANCE_SUBSTITUTION] = (
-            preparation_time_record_time_tolerance
-        )
     substitutions.update(
         {
+            PREPARATION_TOLERANCE_SUBSTITUTION: preparation_time_record_time_tolerance,
             "version": release_version,
             "version_literal": release_version,
             "chart_version_literal": release_version,
@@ -570,24 +566,9 @@ def collect_network_snapshot(network_key: str, timeout: float) -> dict:
     canton_version, canton_release_line_branch, canton_sources_url = (
         fetch_canton_version_from_splice_release_line(observed_release, timeout)
     )
-    sources = {
-        "infoUrl": urls["info_url"],
-        "cantonSourcesUrl": canton_sources_url,
-    }
-    # A failure here must not hold back the version updates: keep the previous value.
-    preparation_tolerance = None
-    try:
-        preparation_tolerance, sv_app_config_url = (
-            fetch_preparation_time_record_time_tolerance(observed_release, timeout)
-        )
-        sources["svAppConfigUrl"] = sv_app_config_url
-    except Exception as exc:
-        print(
-            f"WARNING: {network_key}: failed to read preparationTimeRecordTimeTolerance "
-            f"({exc}); preserving previous value",
-            file=sys.stderr,
-        )
-        sources["preparationTimeRecordTimeToleranceError"] = str(exc)
+    preparation_tolerance, sv_app_config_url = fetch_preparation_time_record_time_tolerance(
+        observed_release, timeout
+    )
 
     return {
         "displayName": urls["display_name"],
@@ -596,7 +577,11 @@ def collect_network_snapshot(network_key: str, timeout: float) -> dict:
         "cantonVersion": canton_version,
         "cantonReleaseLineBranch": canton_release_line_branch,
         "preparationTimeRecordTimeTolerance": preparation_tolerance,
-        "sources": sources,
+        "sources": {
+            "infoUrl": urls["info_url"],
+            "cantonSourcesUrl": canton_sources_url,
+            "svAppConfigUrl": sv_app_config_url,
+        },
     }
 
 
@@ -621,7 +606,8 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
     )
     canton_version = str(canton_mapping.get("externalVersion") or "")
     canton_release_line_branch = str(canton_mapping.get("branch") or "")
-    if not splice_version:
+    preparation_tolerance = substitutions.get(PREPARATION_TOLERANCE_SUBSTITUTION)
+    if not splice_version or not preparation_tolerance:
         return None
 
     existing_sources = (
@@ -630,6 +616,7 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
     sources = {
         "infoUrl": existing_sources.get("infoUrl", urls["info_url"]),
         "cantonSourcesUrl": existing_sources.get("cantonSourcesUrl", ""),
+        "svAppConfigUrl": existing_sources.get("svAppConfigUrl", ""),
         "preservedFromPrevious": True,
     }
     return {
@@ -638,6 +625,7 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
         "spliceVersion": splice_version,
         "cantonVersion": canton_version,
         "cantonReleaseLineBranch": canton_release_line_branch,
+        "preparationTimeRecordTimeTolerance": str(preparation_tolerance),
         "sources": sources,
         "preservedFromPrevious": True,
     }
@@ -695,7 +683,7 @@ def build_versions(existing_config: dict, snapshot: dict) -> dict:
             "substitutions": update_substitutions(
                 existing_substitutions,
                 network["spliceVersion"],
-                network.get("preparationTimeRecordTimeTolerance"),
+                network["preparationTimeRecordTimeTolerance"],
             ),
         }
     return versions
@@ -808,8 +796,7 @@ def build_source_contract(snapshot: dict) -> dict:
             "Use the observed Splice version from the network /info endpoint, derive the "
             "matching canton-network/splice release-line branch, then read the "
             f"preparationTimeRecordTimeTolerance default from {SV_APP_CONFIG_PATH}. The SV "
-            "app reconciles the synchronizer parameter to this value. Preserve the previous "
-            "value if the file cannot be read or parsed."
+            "app reconciles the synchronizer parameter to this value."
         ),
         "damlSdk": (
             "For each network, read its moving mainnet, testnet, or devnet tag from "
