@@ -195,11 +195,11 @@ When first starting out, it is suggested to configure JWT token audiences below 
 
 Once you can confirm that your setup is working correctly using this (simple) default, we recommend that you configure dedicated audience values that match your deployment and URLs. This is important for security to avoid tokens for your validators on one network be usable for your validators on another network. You can configure audiences of your choice for the participant ledger API, admin API and the validator backend API. We will refer to these using the following configuration values:
 
-| Name                                          | Value                                                                                                                                            |
-|-----------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|
-| OIDC_AUTHORITY_LEDGER_API_AUDIENCE            | The audience for the participant ledger API. e.g. `https://ledger_api.example.com`                                                               |
-| OIDC_AUTHORITY_PARTICIPANT_ADMIN_API_AUDIENCE | The audience for the participant admin API. Optional if participant admin API auth is disabled. e.g. `https://participant_admin_api.example.com` |
-| OIDC_AUTHORITY_VALIDATOR_AUDIENCE             | The audience for the validator backend API. e.g. `https://validator.example.com/api`                                                             |
+| Name                                          | Value                                                                                        |
+|-----------------------------------------------|----------------------------------------------------------------------------------------------|
+| OIDC_AUTHORITY_LEDGER_API_AUDIENCE            | The audience for the participant ledger API. e.g. `https://ledger_api.example.com`           |
+| OIDC_AUTHORITY_PARTICIPANT_ADMIN_API_AUDIENCE | The audience for the participant admin API. e.g. `https://participant_admin_api.example.com` |
+| OIDC_AUTHORITY_VALIDATOR_AUDIENCE             | The audience for the validator backend API. e.g. `https://validator.example.com/api`         |
 
 Your IAM may also require a scope to be specified when the validator backend requests a token for the ledger API. We will refer to that using the following configuration value:
 
@@ -224,7 +224,7 @@ To configure [Auth0](https://auth0.com) as your validator's OIDC provider, perfo
 3.  (Optional) If you want to configure a different audience to your APIs, you can do so by creating new Auth0 APIs with an identifier set to the audience of your choice. For example,
 
     > 1.  Create another API by setting name to `Validator App API`, set identifier for the Validator backend app e.g. `https://validator.example.com/api`.
-    > 2.  If you want to enable participant admin API auth, create a new Auth0 API called `Participant Admin API` and set the identifier (e.g. `https://participant_admin_api.example.com`).
+    > 2.  Create a new Auth0 API called `Participant Admin API` and set the identifier (e.g. `https://participant_admin_api.example.com`).
 
 4.  Create an Auth0 Application for the validator backend:
 
@@ -274,7 +274,7 @@ The validator app backend requires the following secret (omit the scope if it is
 
 <ExternalSpliceMainSpliceRstCodeDocsSrcValidatorOperatorValidatorHelmBash352 />
 
-If you want to enable participant admin API auth the validator app backend requires the following secret
+For the participant admin API auth the validator app backend requires the following secret
 
 ```bash
 kubectl create --namespace validator secret generic splice-app-validator-participant-admin-api-auth \
@@ -336,11 +336,14 @@ Please modify the file `splice-node/examples/sv-helm/participant-values.yaml` as
 - Update the `auth.jwksUrl` entry to point to your auth provider's JWK set document by replacing `OIDC_AUTHORITY_URL` with your auth provider's OIDC URL, as explained above.
 - If you are running on a version of Kubernetes earlier than 1.24, set `enableHealthProbes` to `false` to disable the gRPC liveness and readiness probes.
 - Replace `YOUR_NODE_IDENTIFIER` with the same value as `nodeIdentifier` in `standalone-validator-values.yaml` (required starting Splice `0.11.0`). Starting with Splice `0.11.0`, Canton creates the participant identity and the validator app only checks it, so the app does not start if the names differ. Before `0.11.0`, the validator app created the identity and this value did not exist.
-- If you want to enable participant admin API auth (available starting from 0.10.3) do the following:
+- If you want to disable participant admin API authentication (not recommended) do the following
+    > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
+    > - from 0.11.0 - under the `adminApi` section add a new line with `disableAuth: true`.
+- If you haven't disabled participant admin API authentication do the following:
     > - Replace OIDC_AUTHORITY_PARTICIPANT_ADMIN_API_AUDIENCE in `adminApi.auth.targetAudience` entry with the audience for the participant admin API (e.g. `https://participant_admin_api.example.com`).
     > - Replace VALIDATOR_CLIENT_ID in `adminApi.auth.user` entry with the client ID of the Auth0 app for the validator app backend. In 0.10.3 the `adminApi.auth.user: "VALIDATOR_CLIENT_ID@clients"` entry is missing and needs to be added.
     > - Update the `adminApi.auth.jwksUrl` entry to point to your auth provider's JWK set document by replacing `OIDC_AUTHORITY_URL` with your auth provider's OIDC URL, as explained above.
-    > - Under the `adminApi` section add a new line with `disableAuth: false`. This will become the default from splice 0.11.0.
+    > - Before 0.11.0 you need to explicitly enable participant admin API auth by adding a new line under the `adminApi` section with `disableAuth: false`.
 
 If you are using the provided postgres helm chart, modify `splice-node/examples/sv-helm/postgres-values-validator-participant.yaml` as follows:
 
@@ -385,7 +388,10 @@ Additionally, please modify the file `splice-node/examples/sv-helm/standalone-va
 - Replace `SPONSOR_SV_URL` with the URL of the SV that provided you your secret.
 - Replace `YOUR_VALIDATOR_PARTY_HINT` with the desired name for your validator operator party. It must be of the format `<organization>-<function>-<enumerator>`.
 - Replace `YOUR_VALIDATOR_NODE_NAME` with the name you want your validator node to be represented as on the network. Usually you can use the same value as for your `validatorPartyHint`.
-- If you want to enable participant admin API auth (available starting from 0.10.3) add a new line with `participantClient.adminApi.disableAuth: false`. This will become the default from splice 0.11.0.
+- If you want to disable participant admin API authentication (not recommended) do the following
+    > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+- If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 Finally, please download the UI config values file from [https://github.com/global-synchronizer-foundation/configs/blob/main/configs/ui-config-values.yaml](https://github.com/global-synchronizer-foundation/configs/blob/main/configs/ui-config-values.yaml) and add the values from it to your `standalone-validator-values.yaml`.
 

@@ -52,10 +52,10 @@ helm install topology-key-monitor oci://ghcr.io/digital-asset/decentralized-cant
 
 ## Participant admin API authentication
 
-By default the monitor calls the admin API of your participant without credentials. If you have enabled authentication on the participant admin API (`adminApi.disableAuth: false` in the values of the `splice-participant` chart, enabled by default from 0.11.0), the monitor needs credentials of its own.
+By default the monitor calls the admin API of your participant without credentials. If you haven't disabled authentication on the participant admin API (`adminApi.disableAuth: true` in the values of the `splice-participant` chart, disabled by default before 0.11.0), the monitor needs credentials of its own.
 
 <Note>
-Support for authenticating the monitor is available starting with Splice 0.10.4. Authentication on the participant admin API itself is available starting with Splice 0.10.3.
+Support for authenticating the monitor is available starting with Splice 0.10.4. Authentication on the participant admin API itself is available starting with Splice 0.10.3 and is enabled by default starting with Splice 0.11.0.
 </Note>
 
 The monitor authenticates with a JWT that you sign with a dedicated private key. The participant verifies the signature with the matching self-signed certificate. It accepts the token through an additional authentication service that knows a single user, `topology-key-monitor`, and that only allows the following services of the admin API:
@@ -106,7 +106,7 @@ rm -rf "$WORKDIR"
 The token has no expiry. Anyone who obtains it can call the services listed above on your participant, which include operations that disconnect the participant from a synchronizer. Restrict access to the `topology-key-monitor-admin-api-token` secret accordingly. Anyone who can modify the ConfigMap can replace the certificate and thereby sign tokens that the participant accepts as the monitor, so restrict write access to it as well.
 </Warning>
 
-### Enabling the authentication
+### Enabling the authenticated connection
 
 Create the objects before you change any Helm release. Once the participant is configured to use the ConfigMap, its pod does not start without it, and the monitor pod does not start without the Secret.
 
@@ -116,7 +116,7 @@ Create the objects before you change any Helm release. Once the participant is c
    enableTopologyKeyMonitorAccess: true
    ```
 
-2. Add the following to the values of your `topology-key-monitor` release and upgrade it:
+2. Add the following to the values of your `topology-key-monitor` release and upgrade it. This is not needed starting from 0.11.0 as `participant.disableAdminApiAuth: false` becomes the default.
 
    ```yaml
    participant:
