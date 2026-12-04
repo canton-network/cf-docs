@@ -226,16 +226,18 @@ In the future, your OIDC provider might additionally be required to issue JWTs w
 
 Summing up, your OIDC provider setup must provide you with the following configuration values:
 
-| Name                    | Value                                                                                   |
-|-------------------------|-----------------------------------------------------------------------------------------|
-| OIDC_AUTHORITY_URL      | The URL of your OIDC provider for obtaining the `openid-configuration` and `jwks.json`. |
-| VALIDATOR_CLIENT_ID     | The client id of your OIDC provider for the validator app backend                       |
-| VALIDATOR_CLIENT_SECRET | The client secret of your OIDC provider for the validator app backend                   |
-| SV_CLIENT_ID            | The client id of your OIDC provider for the SV app backend                              |
-| SV_CLIENT_SECRET        | The client secret of your OIDC provider for the SV app backend                          |
-| WALLET_UI_CLIENT_ID     | The client id of your OIDC provider for the wallet UI.                                  |
-| SV_UI_CLIENT_ID         | The client id of your OIDC provider for the SV UI.                                      |
-| CNS_UI_CLIENT_ID        | The client id of your OIDC provider for the CNS UI.                                     |
+| Name                    | Value                                                                                                                     |
+|-------------------------|---------------------------------------------------------------------------------------------------------------------------|
+| OIDC_AUTHORITY_URL      | The URL of your OIDC provider for obtaining the `openid-configuration` and `jwks.json`.                                   |
+| VALIDATOR_CLIENT_ID     | The client id of your OIDC provider for the validator app backend                                                         |
+| VALIDATOR_CLIENT_SUB    | The value of the sub claim of a JWT issued for the validator app backend. For Auth0 this is `VALIDATOR_CLIENT_ID@clients` |
+| VALIDATOR_CLIENT_SECRET | The client secret of your OIDC provider for the validator app backend                                                     |
+| SV_CLIENT_ID            | The client id of your OIDC provider for the SV app backend                                                                |
+| SV_CLIENT_SUB           | The value of the sub claim of a JWT issued for the SV app backend. For Auth0 this is `SV_CLIENT_ID@clients`               |
+| SV_CLIENT_SECRET        | The client secret of your OIDC provider for the SV app backend                                                            |
+| WALLET_UI_CLIENT_ID     | The client id of your OIDC provider for the wallet UI.                                                                    |
+| SV_UI_CLIENT_ID         | The client id of your OIDC provider for the SV UI.                                                                        |
+| CNS_UI_CLIENT_ID        | The client id of your OIDC provider for the CNS UI.                                                                       |
 
 We are going to use these values, exported to [environment variables](/global-synchronizer/deployment/configuration) named as per the `Name` column, in `helm-sv-auth-secrets-config` and `helm-sv-install`.
 
@@ -319,8 +321,10 @@ We will use the environment variables listed in the table below to refer to aspe
 | OIDC_AUTHORITY_URL                 | `https://AUTH0_TENANT_NAME.us.auth0.com`                                                   |
 | OIDC_AUTHORITY_LEDGER_API_AUDIENCE | The optional audience of your choice for Ledger API. e.g. `https://ledger_api.example.com` |
 | VALIDATOR_CLIENT_ID                | The client id of the Auth0 app for the validator app backend                               |
+| VALIDATOR_CLIENT_SUB               | The value of the sub claim of a JWT issued for the validator app backend.                  |
 | VALIDATOR_CLIENT_SECRET            | The client secret of the Auth0 app for the validator app backend                           |
 | SV_CLIENT_ID                       | The client id of the Auth0 app for the SV app backend                                      |
+| SV_CLIENT_SUB                      | The value of the sub claim of a JWT issued for the SV app backend.                         |
 | SV_CLIENT_SECRET                   | The client secret of the Auth0 app for the SV app backend                                  |
 | WALLET_UI_CLIENT_ID                | The client id of the Auth0 app for the wallet UI.                                          |
 | SV_UI_CLIENT_ID                    | The client id of the Auth0 app for the SV UI.                                              |
@@ -497,8 +501,8 @@ Please modify the file `splice-node/examples/sv-helm/participant-values.yaml` as
     > - from 0.11.0 - under the `adminApi` section add a new line with `disableAuth: true`.
 - If you haven't disabled participant admin API authentication do the following:
     > - Replace `OIDC_AUTHORITY_PARTICIPANT_ADMIN_API_AUDIENCE` in the `adminApi.auth.targetAudience` entry with audience for the participant admin API. e.g. `https://participant_admin_api.example.com`.
-    > - Replace VALIDATOR_CLIENT_ID in `adminApi.auth.user` entry with the client ID of the Auth0 app for the validator app backend. In 0.10.3 the `adminApi.auth.user: "VALIDATOR_CLIENT_ID@clients"` entry is missing and needs to be added.
-    > - Uncomment the `adminApi.auth.additionalUsers: ["SV_CLIENT_ID@clients"]` entry and replace SV_CLIENT_ID with the client ID of the Auth0 app for the SV app. Before 0.11.0 the commented entry does not exist and needs to be added.
+    > - Replace VALIDATOR_CLIENT_SUB in `adminApi.auth.user` entry with the value of the sub claim of JWTs issued for the validator app backend. In 0.10.3 the `adminApi.auth.user` entry is missing and needs to be added.
+    > - Uncomment the `adminApi.auth.additionalUsers: ["SV_CLIENT_SUB"]` entry and replace SV_CLIENT_SUB with the value of the sub claim of JWTs issued for the SV app. Before 0.11.0 the commented entry does not exist and needs to be added.
     > - Update the `adminApi.auth.jwksUrl` entry to point to your auth provider's JWK set document by replacing `OIDC_AUTHORITY_URL` with your auth provider's OIDC URL, as explained above.
     > - Before 0.11.0 you need to explicitly enable participant admin API auth by adding a new line under the `adminApi` section with `disableAuth: false`.
 
@@ -526,7 +530,7 @@ Please modify the file `splice-node/examples/sv-helm/scan-values.yaml` as follow
 - Optionally, from splice `0.10.3`: enable [bulk storage](/global-synchronizer/production-operations/sv-bulk-storage) by creating the bucket credentials and adding the `bulkStorage` section as described in that page.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 An SV node includes a validator app so you also need to configure that. Please modify the file `splice-node/examples/sv-helm/validator-values.yaml` as follows:
@@ -540,7 +544,7 @@ An SV node includes a validator app so you also need to configure that. Please m
 - If your validator is not supposed to hold any CC, you should disable the wallet by setting `enableWallet` to `false`. Note that if the wallet is disabled, you shouldn't install the wallet or CNS UIs, as they won't work.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 Additionally, please modify the file `splice-node/examples/sv-helm/sv-validator-values.yaml` as follows:
@@ -572,7 +576,7 @@ For configuring your sv app, please modify the file `splice-node/examples/sv-hel
 - Optionally, uncomment the line for `initialAmuletPrice` and set it to your desired amulet price. This will create an amulet price vote from your SV with the configured price when onboarded. If not set, no vote will be cast. This can always be done later manually from the SV app UI.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 Please modify the file `splice-node/examples/sv-helm/info-values.yaml` as follows:
@@ -623,8 +627,8 @@ Please modify the file `splice-node/examples/sv-helm/participant-values.yaml` as
     > - from 0.11.0 - under the `adminApi` section add a new line with `disableAuth: true`.
 - If you haven't disabled participant admin API authentication do the following:
     > - Replace `OIDC_AUTHORITY_PARTICIPANT_ADMIN_API_AUDIENCE` in the `adminApi.auth.targetAudience` entry with audience for the participant admin API. e.g. `https://participant_admin_api.example.com`.
-    > - Replace VALIDATOR_CLIENT_ID in `adminApi.auth.user` entry with the client ID of the Auth0 app for the validator app backend. In 0.10.3 the `adminApi.auth.user: "VALIDATOR_CLIENT_ID@clients"` entry is missing and needs to be added.
-    > - Uncomment the `adminApi.auth.additionalUsers: ["SV_CLIENT_ID@clients"]` entry and replace SV_CLIENT_ID with the client ID of the Auth0 app for the SV app. Before 0.11.0 the commented entry does not exist and needs to be added.
+    > - Replace VALIDATOR_CLIENT_SUB in `adminApi.auth.user` entry with the value of the sub claim of JWTs issued for the validator app backend. In 0.10.3 the `adminApi.auth.user` entry is missing and needs to be added.
+    > - Uncomment the `adminApi.auth.additionalUsers: ["SV_CLIENT_SUB"]` entry and replace SV_CLIENT_SUB with the value of the sub claim of JWTs issued for the SV app. Before 0.11.0 the commented entry does not exist and needs to be added.
     > - Update the `adminApi.auth.jwksUrl` entry to point to your auth provider's JWK set document by replacing `OIDC_AUTHORITY_URL` with your auth provider's OIDC URL, as explained above.
     > - Before 0.11.0 you need to explicitly enable participant admin API auth by adding a new line under the `adminApi` section with `disableAuth: false`.
 
@@ -652,7 +656,7 @@ Please modify the file `splice-node/examples/sv-helm/scan-values.yaml` as follow
 - Optionally, from splice `0.10.3`: enable [bulk storage](/global-synchronizer/production-operations/sv-bulk-storage) by creating the bucket credentials and adding the `bulkStorage` section as described in that page.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 An SV node includes a validator app so you also need to configure that. Please modify the file `splice-node/examples/sv-helm/validator-values.yaml` as follows:
@@ -666,7 +670,7 @@ An SV node includes a validator app so you also need to configure that. Please m
 - If your validator is not supposed to hold any CC, you should disable the wallet by setting `enableWallet` to `false`. Note that if the wallet is disabled, you shouldn't install the wallet or CNS UIs, as they won't work.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 Additionally, please modify the file `splice-node/examples/sv-helm/sv-validator-values.yaml` as follows:
@@ -698,7 +702,7 @@ For configuring your sv app, please modify the file `splice-node/examples/sv-hel
 - Optionally, uncomment the line for `initialAmuletPrice` and set it to your desired amulet price. This will create an amulet price vote from your SV with the configured price when onboarded. If not set, no vote will be cast. This can always be done later manually from the SV app UI.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 Please modify the file `splice-node/examples/sv-helm/info-values.yaml` as follows:
@@ -749,8 +753,8 @@ Please modify the file `splice-node/examples/sv-helm/participant-values.yaml` as
     > - from 0.11.0 - under the `adminApi` section add a new line with `disableAuth: true`.
 - If you haven't disabled participant admin API authentication do the following:
     > - Replace `OIDC_AUTHORITY_PARTICIPANT_ADMIN_API_AUDIENCE` in the `adminApi.auth.targetAudience` entry with audience for the participant admin API. e.g. `https://participant_admin_api.example.com`.
-    > - Replace VALIDATOR_CLIENT_ID in `adminApi.auth.user` entry with the client ID of the Auth0 app for the validator app backend. In 0.10.3 the `adminApi.auth.user: "VALIDATOR_CLIENT_ID@clients"` entry is missing and needs to be added.
-    > - Uncomment the `adminApi.auth.additionalUsers: ["SV_CLIENT_ID@clients"]` entry and replace SV_CLIENT_ID with the client ID of the Auth0 app for the SV app. Before 0.11.0 the commented entry does not exist and needs to be added.
+    > - Replace VALIDATOR_CLIENT_SUB in `adminApi.auth.user` entry with the value of the sub claim of JWTs issued for the validator app backend. In 0.10.3 the `adminApi.auth.user` entry is missing and needs to be added.
+    > - Uncomment the `adminApi.auth.additionalUsers: ["SV_CLIENT_SUB"]` entry and replace SV_CLIENT_SUB with the value of the sub claim of JWTs issued for the SV app. Before 0.11.0 the commented entry does not exist and needs to be added.
     > - Update the `adminApi.auth.jwksUrl` entry to point to your auth provider's JWK set document by replacing `OIDC_AUTHORITY_URL` with your auth provider's OIDC URL, as explained above.
     > - Before 0.11.0 you need to explicitly enable participant admin API auth by adding a new line under the `adminApi` section with `disableAuth: false`.
 
@@ -778,7 +782,7 @@ Please modify the file `splice-node/examples/sv-helm/scan-values.yaml` as follow
 - Optionally, from splice `0.10.3`: enable [bulk storage](/global-synchronizer/production-operations/sv-bulk-storage) by creating the bucket credentials and adding the `bulkStorage` section as described in that page.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 An SV node includes a validator app so you also need to configure that. Please modify the file `splice-node/examples/sv-helm/validator-values.yaml` as follows:
@@ -792,7 +796,7 @@ An SV node includes a validator app so you also need to configure that. Please m
 - If your validator is not supposed to hold any CC, you should disable the wallet by setting `enableWallet` to `false`. Note that if the wallet is disabled, you shouldn't install the wallet or CNS UIs, as they won't work.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 Additionally, please modify the file `splice-node/examples/sv-helm/sv-validator-values.yaml` as follows:
@@ -824,7 +828,7 @@ For configuring your sv app, please modify the file `splice-node/examples/sv-hel
 - Optionally, uncomment the line for `initialAmuletPrice` and set it to your desired amulet price. This will create an amulet price vote from your SV with the configured price when onboarded. If not set, no vote will be cast. This can always be done later manually from the SV app UI.
 - If you want to disable participant admin API authentication (not recommended) do the following
     > - from 0.10.3 but before 0.11.0 - you don't need to do anything, the participant admin API authentication is disabled by default
-    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: false`
+    > - from 0.11.0 - add a new line with `participantClient.adminApi.disableAuth: true`
 - If you want to enable participant admin API authentication before 0.11.0 add a new line with `participantClient.adminApi.disableAuth: false`. From 0.11.0 this step can be skipped because participant admin API authentication is enabled by default.
 
 Please modify the file `splice-node/examples/sv-helm/info-values.yaml` as follows:
