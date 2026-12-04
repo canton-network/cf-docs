@@ -10,7 +10,7 @@ import shutil
 import stat
 import subprocess
 import tarfile
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 import urllib.parse
 import urllib.request
 
@@ -49,12 +49,14 @@ def github_api_json(path: str) -> Any:
 def resolve_release_asset(
     *, release_repo: str = DEFAULT_RELEASE_REPO, tag: str | None = None
 ) -> ReleaseAsset:
-    api_path = (
+    # GitHub's `releases/latest` also returns release candidates that upstream
+    # forgot to flag as prereleases (v3.8.0-rc2), so choose the newest stable
+    # tag ourselves.
+    if not tag:
+        tag = latest_patch_tags_by_release_line(release_repo=release_repo, line_count=1)[0]
+    payload = github_api_json(
         f"repos/{release_repo}/releases/tags/{urllib.parse.quote(tag, safe='')}"
-        if tag
-        else f"repos/{release_repo}/releases/latest"
     )
-    payload = github_api_json(api_path)
     if not isinstance(payload, dict):
         raise ValueError(f"Expected GitHub release object for {release_repo}")
 
@@ -123,12 +125,16 @@ def select_latest_patch_tags(releases: list[Any], *, line_count: int) -> list[st
 
 
 def latest_patch_tags_by_release_line(
-    *, release_repo: str = DEFAULT_RELEASE_REPO, line_count: int
+    *,
+    release_repo: str = DEFAULT_RELEASE_REPO,
+    line_count: int,
+    fetch_json: Callable[[str], Any] | None = None,
 ) -> list[str]:
+    fetch = fetch_json or github_api_json
     releases: list[Any] = []
     page = 1
     while True:
-        payload = github_api_json(f"repos/{release_repo}/releases?per_page=100&page={page}")
+        payload = fetch(f"repos/{release_repo}/releases?per_page=100&page={page}")
         if not isinstance(payload, list):
             raise ValueError(f"Expected a GitHub release list for {release_repo}")
         if not payload:
