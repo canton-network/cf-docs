@@ -175,15 +175,15 @@ The Canton Admin API is not exposed by default. There is a commented out section
 ## Wallet Gateway and Splice Portfolio
 
 <Note>
-The Wallet Gateway and Splice Portfolio are part of the Docker Compose deployment from Splice 0.9.0 onwards. On Splice 0.8.x and earlier, `start.sh` deploys only the validator and its wallet and CNS UIs, and the `-g` flag is not available. In Splice 0.9.x they are opt-in; from Splice 0.11.0 onwards they will be deployed by default, with a flag to skip them.
+The Wallet Gateway and Splice Portfolio are part of the Docker Compose deployment from Splice 0.9.0 onwards. On Splice 0.8.x and earlier, `start.sh` deploys only the validator and its wallet and CNS UIs, and neither of the flags below is available. In Splice 0.9.x and 0.10.x they are opt-in with the `-g` flag; from Splice 0.11.0 onwards they are deployed by default, and the `-G` flag skips them.
 </Note>
 
-The `start.sh` command can also deploy the [Wallet Gateway](/integrations/wallet-gateway/overview) and the [Splice Portfolio](/sdks-tools/development-tools/splice-portfolio/overview) as part of the validator. The Wallet Gateway implements a [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) server allowing connections to CIP-0103 compliant dApps. Users log in to it with the same identity provider as the wallet UI and can manage their parties and configure external signing providers. The Splice Portfolio is a dApp which connects to a wallet via CIP-0103 for viewing holdings, transferring assets, enabling pre-approvals etc. The Wallet Gateway can also be used to connect to parties hosted on a local validator. To deploy the Wallet Gateway and Splice Portfolio, add the `-g` flag to the `start.sh` command shown in [Deployment](#deployment); without `-g`, `start.sh` deploys the validator as in earlier releases.
+The `start.sh` command also deploys the [Wallet Gateway](/integrations/wallet-gateway/overview) and the [Splice Portfolio](/sdks-tools/development-tools/splice-portfolio/overview) as part of the validator. The Wallet Gateway implements a [CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md) server allowing connections to CIP-0103 compliant dApps. Users log in to it with the same identity provider as the wallet UI and can manage their parties and configure external signing providers. The Splice Portfolio is a dApp which connects to a wallet via CIP-0103 for viewing holdings, transferring assets, enabling pre-approvals etc. The Wallet Gateway can also be used to connect to parties hosted on a local validator. From Splice 0.11.0 onwards, the `start.sh` command shown in [Deployment](#deployment) deploys the Wallet Gateway and Splice Portfolio by default. To skip them, add the `-G` flag; `start.sh` then deploys only the validator and its wallet and CNS UIs. The `-g` flag is deprecated and has no effect. On Splice 0.9.x and 0.10.x, add the `-g` flag to deploy them; without `-g`, `start.sh` deploys the validator as in earlier releases.
 
 The Wallet Gateway requires `LEDGER_API_AUTH_AUDIENCE` and `VALIDATOR_AUTH_AUDIENCE` in the `.env` file to be equal, which is the case for the shipped defaults. If you deploy with authentication (`-a`), keep them equal when changing them, and also set `WALLET_GATEWAY_UI_CLIENT_ID` and register the callback URL, as described in [Configuring Authentication](#configuring-authentication).
 
 <Note>
-The two audiences must be equal because the Splice Portfolio calls the validator API with the Wallet Gateway's Ledger API tokens. If they differ, `start.sh -g` refuses to start until you set them to the same value. See [Enabling the Wallet Gateway on an existing deployment](#enabling-the-wallet-gateway-on-an-existing-deployment) if your deployment predates this requirement.
+The two audiences must be equal because the Splice Portfolio calls the validator API with the Wallet Gateway's Ledger API tokens. If they differ, `start.sh` refuses to start until you set them to the same value or skip the Wallet Gateway with `-G`. See [Enabling the Wallet Gateway on an existing deployment](#enabling-the-wallet-gateway-on-an-existing-deployment) if your deployment predates this requirement.
 </Note>
 
 The Wallet Gateway is accessible at [http://walletgateway.localhost](http://walletgateway.localhost) and the Splice Portfolio at [http://portfolio.localhost](http://portfolio.localhost). The versions of both are pinned in the `.env` file as `WALLET_GATEWAY_VERSION` and `PORTFOLIO_VERSION`.
@@ -200,16 +200,16 @@ Parties created without authentication are not visible after enabling it with `-
 
 ### Enabling the Wallet Gateway on an existing deployment
 
-Upgrading an existing deployment to Splice 0.9.x needs no changes: without `-g`, `start.sh` deploys exactly what earlier releases deployed. The steps below are only needed to enable the Wallet Gateway and the Splice Portfolio, and they prepare your deployment for Splice 0.11.0, where they are deployed by default.
+From Splice 0.11.0 onwards, `start.sh` deploys the Wallet Gateway and the Splice Portfolio by default, so an existing deployment may need the steps below when upgrading. To keep deploying exactly what earlier releases deployed, pass `-G` instead; no other changes are needed then. Upgrading to Splice 0.9.x or 0.10.x needs no changes: there, the steps below are only needed if you enable the Wallet Gateway and the Splice Portfolio with `-g`.
 
-Deployments without authentication only need equal audiences. If you use the `.env` file shipped with the new release, both are already equal. If you carry over an `.env` file from an earlier release instead, its placeholder audiences `https://ledger_api.example.com` and `https://validator.example.com` differ, so `start.sh -g` refuses to start even without `-a`. Set both variables to the same value, for example `https://canton.network.global`, and start again with `-g`; users have to log in to the wallet and CNS UIs again afterwards.
+Deployments without authentication only need equal audiences. If you use the `.env` file shipped with the new release, both are already equal. If you carry over an `.env` file from an earlier release instead, its placeholder audiences `https://ledger_api.example.com` and `https://validator.example.com` differ, so `start.sh` refuses to start even without `-a`. Set both variables to the same value, for example `https://canton.network.global`, and start again; users have to log in to the wallet and CNS UIs again afterwards.
 
-If your deployment uses authentication (`-a`) with different values for `LEDGER_API_AUTH_AUDIENCE` and `VALIDATOR_AUTH_AUDIENCE`, as the placeholders in the `.env` file of earlier releases and the [community Keycloak configuration guide](/global-synchronizer/deployment/community-keycloak-config) suggest, `start.sh -g` refuses to start and reports that the two audiences must be equal. Move to a single audience:
+If your deployment uses authentication (`-a`) with different values for `LEDGER_API_AUTH_AUDIENCE` and `VALIDATOR_AUTH_AUDIENCE`, as the placeholders in the `.env` file of earlier releases and the [community Keycloak configuration guide](/global-synchronizer/deployment/community-keycloak-config) suggest, `start.sh` refuses to start and reports that the two audiences must be equal. Move to a single audience:
 
 1. In your OIDC provider, make the tokens issued to the wallet UI and CNS UI apps, and to the validator app backend, carry the ledger API audience, i.e. the value of `LEDGER_API_AUTH_AUDIENCE`. In Auth0 this means authorizing the apps for the ledger API and dropping the separate validator API. In Okta, use the authorization server with the ledger API audience for all apps. In Keycloak, set the `Included Custom Audience` of the `openid` client scope's audience mapper to the ledger API audience.
 2. Create the OAuth app for the Wallet Gateway UI with `http://walletgateway.localhost/callback` as its callback URL, and set `WALLET_GATEWAY_UI_CLIENT_ID` in `.env`.
 3. Set `VALIDATOR_AUTH_AUDIENCE` to the same value as `LEDGER_API_AUTH_AUDIENCE` in `.env`.
-4. Run your `start.sh` command with `-g`. Users have to log in to the wallet and CNS UIs again, as their existing tokens carry the old audience.
+4. Run your `start.sh` command again, with `-g` on Splice 0.9.x and 0.10.x. Users have to log in to the wallet and CNS UIs again, as their existing tokens carry the old audience.
 
 ## Configuring Authentication
 
@@ -217,7 +217,7 @@ If your deployment uses authentication (`-a`) with different values for `LEDGER_
 The default deployment uses highly insecure self-signed tokens, shared by the participant, the validator API and all UIs, including the Wallet Gateway. Anyone with access to any of the UIs (or the machine and/or its network interface) may log in as a user of their choice and act on that user's parties. For any production use, you should configure proper authentication as described in this section.
 </Warning>
 
-Set up an OIDC provider as described in [Configuring Authentication](/global-synchronizer/deployment/validator-kubernetes#configuring-authentication) for the Kubernetes deployment, which covers the requirements and Auth0; community-contributed guides exist for [Okta and Keycloak](/global-synchronizer/deployment/oidc-providers) and a [Keycloak setup](/global-synchronizer/deployment/community-keycloak-config). The URLs to configure for callbacks are `http://wallet.localhost` and `http://ans.localhost`, and `http://walletgateway.localhost/callback` for the Wallet Gateway (if you deploy it with `-g`).
+Set up an OIDC provider as described in [Configuring Authentication](/global-synchronizer/deployment/validator-kubernetes#configuring-authentication) for the Kubernetes deployment, which covers the requirements and Auth0; community-contributed guides exist for [Okta and Keycloak](/global-synchronizer/deployment/oidc-providers) and a [Keycloak setup](/global-synchronizer/deployment/community-keycloak-config). The URLs to configure for callbacks are `http://wallet.localhost` and `http://ans.localhost`, and `http://walletgateway.localhost/callback` for the Wallet Gateway (unless you skip it with `-G`).
 
 Once you have set up your OAuth provider, you need to configure it by setting the following environment variables in the `.env` file:
 
@@ -228,14 +228,14 @@ Once you have set up your OAuth provider, you need to configure it by setting th
 | AUTH_WELLKNOWN_URL | The URL of your OIDC provider for obtaining the `openid-configuration`, will typically be `${AUTH_URL}/.well-known/openid-configuration`. |
 | LEDGER_API_AUTH_AUDIENCE | The audience for the participant ledger API, e.g. `https://canton.network.global`. This sets the `ledger-api.auth-services.target-audience` configuration for the participant. |
 | LEDGER_API_AUTH_SCOPE | The scope for the participant ledger API. This sets the participant's `ledger-api.auth-services.target-scope` configuration. Optional. |
-| VALIDATOR_AUTH_AUDIENCE | The audience for the validator backend API, e.g. `https://canton.network.global`. Must equal `LEDGER_API_AUTH_AUDIENCE` if you deploy the Wallet Gateway with `-g`. |
+| VALIDATOR_AUTH_AUDIENCE | The audience for the validator backend API, e.g. `https://canton.network.global`. Must equal `LEDGER_API_AUTH_AUDIENCE` unless you skip the Wallet Gateway with `-G`. |
 | VALIDATOR_AUTH_CLIENT_ID | The client id of the OAuth app for the validator app backend. |
 | VALIDATOR_AUTH_CLIENT_SECRET | The client secret of the OAuth app for the validator app backend. |
 | LEDGER_API_ADMIN_USER | Should match the `sub` field of JWTs issued for the validator app. For some auth providers, this would be formed as `CLIENT_ID@clients`. |
 | WALLET_ADMIN_USER | The user ID of the user which should login as the wallet administrator. Note that this should be the full user id, e.g., `auth0\|43b68e1e4978b000cefba352`, *not* only the suffix `43b68e1e4978b000cefba352`. |
 | WALLET_UI_CLIENT_ID | The client id of the OAuth app for the wallet UI. |
 | ANS_UI_CLIENT_ID | The client id of the OAuth app for the CNS UI. |
-| WALLET_GATEWAY_UI_CLIENT_ID | The client id of the OAuth app for the Wallet Gateway UI. Only needed if you deploy the Wallet Gateway with `-g`. |
+| WALLET_GATEWAY_UI_CLIENT_ID | The client id of the OAuth app for the Wallet Gateway UI. Required with `-a` unless you skip the Wallet Gateway with `-G`. |
 | CONTACT_POINT | The contact point for your validator node that can be used by other node operators to reach out to you if needed (slack username or an email address). Optional |
 | PARTICIPANT_ADMIN_API_AUTH_AUDIENCE | The audience for the participant Admin API, e.g. `https://participant_admin_api.example.com`. This sets the `admin-api.auth-services.target-audience` configuration for the participant. Optional if --enable-participant-admin-api-auth is not passed to the `start.sh` script. |
 
