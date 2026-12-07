@@ -42,9 +42,9 @@ The **reassignment counter** tracks the number of times a contract has been reas
 
 ### Target timestamp
 
-When an unassignment is submitted, the submitting participant builds the request (computation of the reassigning participants, package vetting on the target synchronizer) on an approximate snapshot of the target synchronizer's topology. It declares the timestamp of that snapshot — the **submitter target timestamp** — in the request.
+When an unassignment is submitted, the submitting participant builds the request (computation of the reassigning participants, package vetting on the target synchronizer) using an approximate snapshot of the target synchronizer's topology. It declares the timestamp of that snapshot — the **submitter target timestamp** — in the request.
 
-During the processing of the unassignment request, each [reassigning participant](#reassigning-participant), including the submitting participant, validates the conditions related to the target synchronizer against its own approximate snapshot of the target synchronizer's topology. The timestamp of that snapshot — the **local target timestamp** — is local to each participant, and there is no consensus on it. If one of these validations fails, the participant abstains.
+During the processing of the unassignment request, each [reassigning participant](#reassigning-participant) validates the conditions related to the target synchronizer against its own approximate snapshot of the target synchronizer's topology. The timestamp of that snapshot — the **local target timestamp** — is local to each participant, and there is no consensus on it. Because this snapshot may not yet reflect recent topology changes, a participant for which one of these validations fails sends an abstain verdict rather than a rejection.
 
 ### Reassigning participant
 
@@ -56,11 +56,11 @@ Formally, a participant is a **reassigning participant** for an unassignment or 
 - `S` is hosted by `P` on the source synchronizer at the time of the submission.
 - `S` is hosted by `P` on the target synchronizer at the [submitter target timestamp](#target-timestamp).
 
-During phase 3 of the protocol, each reassigning participant checks the following, using a topology snapshot at the sequencing time of the request for the source synchronizer and its [local target timestamp](#target-timestamp) for the target synchronizer:
+During validation, each reassigning participant checks the following, using a topology snapshot at the sequencing time of the request for the source synchronizer and its [local target timestamp](#target-timestamp) for the target synchronizer:
 
 - Every reassigning participant hosts a stakeholder of `c` on both the source and the target synchronizer.
-- Every stakeholder of `c` is hosted on a reassigning participant.
-- Every signatory of `c` is hosted with confirmation rights on enough reassigning participants to meet its confirmation threshold, on both the source and the target synchronizer.
+- Every stakeholder of `c` is hosted on at least one reassigning participant.
+- Every signatory `S` of `c` has enough [signatory unassigning participants](#signatory-unassigning-participant) to meet the confirmation threshold of `S` on the source synchronizer, and enough [signatory assigning participants](#signatory-assigning-participant) to meet the confirmation threshold of `S` on the target synchronizer.
 
 ### Signatory unassigning participant
 
@@ -100,9 +100,12 @@ This relaxed requirement has two motivations. First, a party that loses submissi
 
 ## Automatic assignment
 
-Any stakeholder can submit the assignment as soon as the unassignment completes. To complete reassignments whose initiator does not submit the assignment, a participant automatically submits the assignment of unassignments it did not initiate, after a delay drawn between `automatic-assignment-delay` and twice this value, counted from the sequencing time of the unassignment. This delay leaves time for the submitter of the unassignment to submit the assignment itself. The participant also retries pending assignments when it reconnects to a synchronizer.
+Any stakeholder can submit the assignment as soon as the unassignment completes. To complete reassignments whose initiator does not submit the assignment, a participant automatically submits the assignment of unassignments it did not initiate, after a configurable delay. This delay leaves time for the submitter of the unassignment to submit the assignment itself. The participant also retries pending assignments when it reconnects to a synchronizer.
 
-Both settings are participant configuration under `canton.participants.<participant>.parameters.reassignments-config`: `enable-automatic-assignment` (default `true`) and `automatic-assignment-delay` (default `60s`).
+Both settings are participant configuration under `canton.participants.<participant>.parameters.reassignments-config`:
+
+- `enable-automatic-assignment` (default `true`): whether the participant submits assignments automatically.
+- `automatic-assignment-delay` (default `60s`): the automatic assignment is submitted after a delay drawn between this value and twice this value, counted from the sequencing time of the unassignment.
 
 ## Automatic vs. explicit reassignment
 

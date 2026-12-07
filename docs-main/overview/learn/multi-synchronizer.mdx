@@ -227,13 +227,13 @@ Before we present the validations which are done as part of the confirmation of 
 
 #### Target timestamp
 
-An unassignment can only succeed if the target Synchronizer meets some requirements (for example, the required packages are vetted). These requirements depend on the topology of the target Synchronizer, which can change over time.
+An unassignment can only succeed if the target Synchronizer meets some requirements (for example, the required packages are vetted). These requirements depend on the topology of the target Synchronizer, which can change over time. The checks are therefore best effort: they aim to ensure, as far as possible, that a successful unassignment can be followed by a successful assignment, but the topology can still change before the assignment.
 
 Definition: **submitter target timestamp**
-When an unassignment is submitted, the submitting participant builds the request (computation of the reassigning participants, package vetting on the target Synchronizer) on an approximate snapshot of the topology of the target Synchronizer. It declares the timestamp of that snapshot in the request. This timestamp is called the **submitter target timestamp**.
+When an unassignment is submitted, the submitting participant builds the request (computation of the reassigning participants, package vetting on the target Synchronizer) using an approximate snapshot of the topology of the target Synchronizer. It declares the timestamp of that snapshot in the request. This timestamp is called the **submitter target timestamp**.
 
 Definition: **local target timestamp**
-During the processing of the unassignment request, each reassigning participant, including the submitting participant, validates the conditions related to the target Synchronizer against its own approximate snapshot of the topology of the target Synchronizer. The timestamp of that snapshot is called the **local target timestamp**. It is local to each participant, and there is no consensus on it. If one of these validations fails, the participant abstains.
+During the processing of the unassignment request, each reassigning participant validates the conditions related to the target Synchronizer against its own approximate snapshot of the topology of the target Synchronizer. The timestamp of that snapshot is called the **local target timestamp**. It is local to each participant, and there is no consensus on it. Because this snapshot may not yet reflect recent topology changes, a participant for which one of these validations fails sends an abstain verdict rather than a rejection.
 
 #### Reassigning participant
 
@@ -246,11 +246,11 @@ For an unassignment or assignment request, a participant is a **reassigning part
 2.  `S` is hosted by `P` on the source Synchronizer at the time of the submission.
 3.  `S` is hosted by `P` on the target Synchronizer at the submitter target timestamp.
 
-During phase 3 of the protocol, each reassigning participant checks the following, using a topology snapshot at the sequencing time of the request for the source Synchronizer and its local target timestamp for the target Synchronizer:
+During validation, each reassigning participant checks the following, using a topology snapshot at the sequencing time of the request for the source Synchronizer and its local target timestamp for the target Synchronizer:
 
 1.  Every reassigning participant hosts a stakeholder of `c` on both the source and the target Synchronizer.
-2.  Every stakeholder of `c` is hosted on a reassigning participant.
-3.  Every signatory of `c` is hosted with confirmation rights on enough reassigning participants to meet its confirmation threshold, on both the source and the target Synchronizer.
+2.  Every stakeholder of `c` is hosted on at least one reassigning participant.
+3.  Every signatory `S` of `c` has enough signatory unassigning participants to meet the confirmation threshold of `S` on the source Synchronizer, and enough signatory assigning participants to meet the confirmation threshold of `S` on the target Synchronizer.
 
 In the running example, `P1`, `P3` and `P5` are reassigning participants. `P2` is not a reassigning participant since it is not connected to the target Synchronizer. Similarly, `P4` is not connected to the source Synchronizer and therefore is not a reassigning participant.
 
@@ -310,7 +310,7 @@ We can now formalize the validations that need to be done as part of the process
 - The package corresponding to the contract has to be vetted on the target Synchronizer.
 - If the request contains several contracts, all the contracts in the batch must have the same signatories and stakeholders.
 
-The validations related to the target Synchronizer (hosting of the stakeholders and signatories, package vetting) are performed at the local target timestamp. If one of these validations fails, the participant abstains.
+The validations related to the target Synchronizer (hosting of the stakeholders and signatories, package vetting) are performed at the local target timestamp. If one of these validations fails, the participant sends an abstain verdict.
 
 Validations that need to be done as part of the processing of the assignment request are simpler. Confirming participants need to ensure:
 
