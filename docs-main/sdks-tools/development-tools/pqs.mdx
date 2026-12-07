@@ -9,7 +9,7 @@ PQS (Participant Query Store) subscribes to a validator's transaction stream and
 
 ## How PQS Works
 
-PQS runs as a sidecar service alongside a validator. It connects to the validator's transaction stream and maintains a PostgreSQL database that reflect the current ledger state and historical data.
+PQS runs as a sidecar service alongside a validator. It connects to the validator's transaction stream and maintains a PostgreSQL database that reflects the current ledger state and historical data.
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
     BACKEND[Your Backend] -->|SQL queries| PG
 ```
 
-As the validator emits update events, PQS inserts corresponding entries in the database. This is for both contract create and archive events, along with exercise actions. Your SQL queries always reflect current ledger state, with a small propagation delay (typically milliseconds).
+As the validator emits update events, PQS inserts corresponding entries in the database. This is for contract create, archive, reassignment and exercise events. Your SQL queries always reflect current ledger state, with a small propagation delay (typically milliseconds).
 
 ## When to Use PQS
 
@@ -58,13 +58,13 @@ PQS configuration includes:
 
 ## Install and download
 
-PQS 3.6 is built against the corresponding minor versions of the Daml SDK and Canton, and is tested for compatibility with the previous Canton minor version (see Compatibility below).
+PQS 3.8 is built against the corresponding minor versions of the Daml SDK and Canton, and is tested for compatibility with the previous Canton minor version (see Compatibility below).
 
 ### JAR (as Part of Daml SDK)
 
 The dpm CLI tool is used to download the `pqs.jar` file, as follows:
 
-> 1.  `dpm install <version>` (e.g., `dpm install 3.6.0`) to get the latest SDK release which includes `pqs.jar`.
+> 1.  `dpm install <version>` (e.g., `dpm install 3.8.0`) to get the latest SDK release which includes `pqs.jar`.
 > 2. `dpm pqs` to run commands against the jar file
 
 <Note>
@@ -286,7 +286,7 @@ PQS is tested for compatibility with multiple versions of dependencies, as follo
 
 | Dependency              | Versions                                                                               |
 |-------------------------|------------------------                                                                |
-| Canton Participant Node | Current and previous version<br />*(For example, PQS 3.6 supports Canton 3.5 and 3.6)* |
+| Canton Participant Node | Current and previous version<br />*(For example, PQS 3.8 supports Canton 3.7 and 3.8)* |
 | Java Runtime (Temurin)  | 17, 21                                                                                 |
 | PostgreSQL              | 14, 15, 16, 17, 18                                                                     |
 
@@ -309,13 +309,31 @@ WHERE payload->>'owner' = 'Alice::1234...';
 
 View recent create events for a party:
 
-```sql
-SELECT contract_id, template_fqn, created_effective_at
-FROM creates()
-WHERE witnesses @> ARRAY['Alice::1234...']
-ORDER BY created_effective_at DESC
-LIMIT 50;
-```
+<Tabs>
+  <Tab title="PQS 3.8 and later">
+    ```sql
+    SELECT contract_id, template_fqn, created_effective_at
+    FROM activations()
+    WHERE activation_type = 'create'
+      AND witnesses @> ARRAY['Alice::1234...']
+    ORDER BY created_effective_at DESC
+    LIMIT 50;
+    ```
+
+    `activations()` returns both create and assign events. Filter on `activation_type = 'create'` to return create events only.
+  </Tab>
+
+  <Tab title="PQS 3.7 and earlier">
+    ```sql
+    SELECT contract_id, template_fqn, created_effective_at
+    FROM creates()
+    WHERE witnesses @> ARRAY['Alice::1234...']
+    ORDER BY created_effective_at DESC
+    LIMIT 50;
+    ```
+  </Tab>
+</Tabs>
+
 
 ### Aggregations
 
