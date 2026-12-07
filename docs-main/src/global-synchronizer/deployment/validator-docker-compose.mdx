@@ -136,6 +136,11 @@ Since splice `0.6.8` the `-m` flag is optional. For new validator nodes it shoul
 
 Note that the validator may be stopped with the command `./stop.sh` and restarted again with the same `start.sh` command as above. Its data will be retained between invocations. In subseqent invocations, the secret itself may be left empty, but the `-o` is still mandatory, so a `-o ""` argument should be provided.
 
+<Warning>
+If you start your validator with `-b` and `-q` to trust a single SV, switch to `-B -u <TRUSTED_SCAN_URL> -S <TRUSTED_SV_NAME> -T 1`.
+The `-b` and `-q` flags are deprecated: the static sequencer URL may cause issues around logical synchronizer upgrades, and they will be removed in Splice 0.12.0.
+</Warning>
+
 </Tab>
 </Tabs>
 
@@ -232,7 +237,8 @@ Once you have set up your OAuth provider, you need to configure it by setting th
 | ANS_UI_CLIENT_ID | The client id of the OAuth app for the CNS UI. |
 | WALLET_GATEWAY_UI_CLIENT_ID | The client id of the OAuth app for the Wallet Gateway UI. Only needed if you deploy the Wallet Gateway with `-g`. |
 | CONTACT_POINT | The contact point for your validator node that can be used by other node operators to reach out to you if needed (slack username or an email address). Optional |
-| PARTICIPANT_ADMIN_API_AUTH_AUDIENCE | The audience for the participant Admin API, e.g. `https://participant_admin_api.example.com`. This sets the `admin-api.auth-services.target-audience` configuration for the participant. Optional if --enable-participant-admin-api-auth is not passed to the `start.sh` script. |
+| PARTICIPANT_ADMIN_API_AUTH_AUDIENCE | The audience for the participant Admin API, e.g. `https://participant_admin_api.example.com`. This sets the `admin-api.auth-services.target-audience` configuration for the participant. Optional if participant admin API authentication is disabled. |
+| ADMIN_API_USER | Should match the `sub` field of JWTs issued for the validator app for the participant admin API. For Auth0 this is `VALIDATOR_AUTH_CLIENT_ID@clients`. Not needed prior to Splice 0.11.0. Optional if participant admin API authentication is disabled. |
 
 In order to enable auth in the deployment, add the `-a` flag to the `start.sh` command, as follows:
 
@@ -247,7 +253,8 @@ ADDITIONAL_CONFIG_HTTP_BASIC_AUTH=canton.validator-apps.validator_backend.partic
 
 If you have already deployed a non-authenticated validator on your machine, you can migrate it to an authenticated one by stopping the validator with `./stop.sh` and restarting it with the `-a` flag as above. The validator operator user will be automatically migrated, and the user indicated by the `WALLET_ADMIN_USER` variable will be associated with the validator operator party. If you have also onboarded other users onto your validator, those will not be automatically migrated, and you need to manually associate the OAuth users with their corresponding parties. In order to do that, first take note of the party IDs of all relevant users (do this before stopping the unauthenticated validator), e.g. by copying them from the top-right corner of their wallet UIs. Now for every user that you wish to migrate, follow the instructions for associating a user with a party in the [Users, Parties and Wallets in the Splice Wallet section](/global-synchronizer/deployment/validator-users), but replace the admin party ID with the party ID which you wish to associate with each user.
 
-To enable participant Admin API auth, additionally add the `--enable-participant-admin-api-auth` flag to the `start.sh` command. If you have already deployed a validator without participant Admin API auth, first stop it with `./stop.sh`, then restart with the `--enable-participant-admin-api-auth` flag.
+From Splice 0.10.3 until 0.11.0 participant admin API authentication needs to be explicitly enabled by passing the `--enable-participant-admin-api-auth` flag to the `start.sh` command. If you have already deployed a validator without participant Admin API auth, first stop it with `./stop.sh`, then restart with the `--enable-participant-admin-api-auth` flag.
+Starting from 0.11.0 the `--enable-participant-admin-api-auth` flag no longer exists and participant admin API authentication is enabled with the `-a` flag. If you need to keep running without participant admin API authentication (not recommended) you can disable it by passing the `--disable-participant-admin-api-auth` flag (available since Splice 0.11.0) to the `start.sh` script.
 
 ## Configuring Automatic Traffic Purchases
 
