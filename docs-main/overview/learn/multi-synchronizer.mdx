@@ -228,23 +228,30 @@ Before we present the validations which are done as part of the confirmation of 
 
 #### Target timestamp
 
-When processing an unassignment request, confirming participants need to check that the target Synchronizer meets some requirements (for example, the required package are vetted). These requirements depends on the topology on the target Synchronizer which can change over time. To ensure that all involved participant perform the same validations and reach the same conclusion, the unassignment request contains a timestamp of the target Synchronizer which is used for all topology related validations.
+An unassignment can only succeed if the target Synchronizer meets some requirements (for example, the required packages are vetted). These requirements depend on the topology of the target Synchronizer, which can change over time.
 
-Definition: **target timestamp**
-When an unassignment is submitted, a time proof is requested on the target Synchronizer. This timestamp is used to perform validations related to the target Synchronizer (package is vetted, stakeholders are hosted on the target Synchronizer, and so forth) during unassignment processing. This timestamp is called the **target timestamp**.
+Definition: **submitter target timestamp**
+When an unassignment is submitted, the submitting participant builds the request (computation of the reassigning participants, package vetting on the target Synchronizer) on an approximate snapshot of the topology of the target Synchronizer. It declares the timestamp of that snapshot in the request. This timestamp is called the **submitter target timestamp**.
+
+Definition: **local target timestamp**
+During the processing of the unassignment request, each participant, including the submitting participant, validates the conditions related to the target Synchronizer against its own approximate snapshot of the topology of the target Synchronizer. The timestamp of that snapshot is called the **local target timestamp**. It is local to each participant, and there is no consensus on it. If one of these validations fails, the participant abstains.
 
 #### Reassigning participant
 
 Because stakeholders can be hosted on several Participant Nodes and because topology can be inhomogeneous (for example, a Participant Node might host a party only on some Synchronizers it is connected to), a Participant Node involved in a reassignment might be an informee of only the unassignment request or only the assignment request (see discussion about contracts entering and leaving the visibility of a Participant Node below). Such Participant Nodes cannot perform all the validations (which would require it to be connected to both the source and target Synchronizers) and cannot protect against double spends (reassigned contract being active both on the source and target Synchronizers). This motivates the following definition.
 
 Definition: **reassigning participant**
-For a contract `c`, a participant `P` is a **reassigning participant** for a party `S` if the following hold:
+For an unassignment or assignment request, a participant is a **reassigning participant** if the request lists it as a reassigning participant. An honest submitting participant lists, for a contract `c` and a party `S`, every participant `P` such that the following hold:
 
 1.  `S` is a stakeholder of `c`.
-2.  `S` is hosted by `P` on the target Synchronizer at the target timestamp.
-3.  `S` is hosted by `P` on the source Synchronizer.
+2.  `S` is hosted by `P` on the source Synchronizer at the time of the submission.
+3.  `S` is hosted by `P` on the target Synchronizer at the submitter target timestamp.
 
-The last condition is checked during submission using a recent topology snapshot and during phase 3 of the protocol using a topology snapshot at request time.
+During phase 3 of the protocol, each reassigning participant checks the following, using a topology snapshot at the sequencing time of the request for the source Synchronizer and its local target timestamp for the target Synchronizer:
+
+1.  Every reassigning participant hosts a stakeholder of `c` on both the source and the target Synchronizer.
+2.  Every stakeholder of `c` is hosted on a reassigning participant.
+3.  Every signatory of `c` is hosted with confirmation rights on enough reassigning participants to meet its confirmation threshold, on both the source and the target Synchronizer.
 
 In the running example, `P1`, `P3` and `P5` are reassigning participants. `P2` is not a reassigning participant since it is not connected to the target Synchronizer. Similarly, `P4` is not connected to the source Synchronizer and therefore is not a reassigning participant.
 
@@ -303,6 +310,8 @@ We can now formalize the validations that need to be done as part of the process
 - Each signatory `S` is hosted on sufficiently many signatory assigning participants. More precisely, if the confirmation threshold on the target Synchronizer for `S` is `t`, then `S` needs to have at least `t` signatory assigning participants. This removes the risk that there are not enough signatory assigning participants, which would mean that the reassignment cannot be completed.
 - The package corresponding to the contract has to be vetted on the target Synchronizer.
 - If the request contains several contracts, all the contracts in the batch must have the same signatories and stakeholders.
+
+The validations related to the target Synchronizer (hosting of the stakeholders and signatories, package vetting) are performed at the local target timestamp. If one of these validations fails, the participant abstains.
 
 Validations that need to be done as part of the processing of the assignment request are simpler. Confirming participants need to ensure:
 
@@ -461,7 +470,7 @@ Synchronizer members typically send regular acknowledgements to the synchronizer
 
 ## Traffic accounting
 
-The sequencers of the synchronizer perform traffic accounting jointly. Each authorized member of the synchronizer gets the cost of their submission requests deducted from their traffic balance once the request has been sequenced. The traffic parameters described above are configured as part of the dynamic domain parameters of the synchronizer, and are therefore subject ot change. The cost of a request may consequently change between the moment it is submitted to the sequencer API and the moment it is sequenced, if the traffic parameters changed in the meantime. To that end, each member computes the expected cost of a submission request when sending it and includes it in the request's metadata. To prevent submission failures when the traffic parameters are updated concurrently, sequencers allow a grace period during which the cost computed by the member may differ from the cost at sequencing time, as long as the submission cost was correctly computed when the submission was made. Beyond this time window, the submission is rejected and must be retried with up-to-date traffic costs. The duration of this window is equal to `(confirmationResponseTimeout + mediatorReactionTimeout) * 2`. Refer to the dynamic synchronizer parameters documentation for more details on these parameters.
+The sequencers of the synchronizer perform traffic accounting jointly. Each authorized member of the synchronizer gets the cost of their submission requests deducted from their traffic balance once the request has been sequenced. The traffic parameters described above are configured as part of the dynamic synchronizer parameters, and are therefore subject to change. The cost of a request may consequently change between the moment it is submitted to the sequencer API and the moment it is sequenced, if the traffic parameters changed in the meantime. To that end, each member computes the expected cost of a submission request when sending it and includes it in the request's metadata. To prevent submission failures when the traffic parameters are updated concurrently, sequencers allow a grace period during which the cost computed by the member may differ from the cost at sequencing time, as long as the submission cost was correctly computed when the submission was made. Beyond this time window, the submission is rejected and must be retried with up-to-date traffic costs. The duration of this window is equal to `(confirmationResponseTimeout + mediatorReactionTimeout) * 2`. Refer to the dynamic synchronizer parameters documentation for more details on these parameters.
 
 When a node subscribes to receive events from several sequencers of a given synchronizer, it requests its current traffic state from all sequencers and compares them in a Byzantine Fault Tolerant (BFT) fashion. This provides an initial traffic state for the node, which then continually updates its traffic state in memory as it observes its own events being sequenced from the subscription.
 
