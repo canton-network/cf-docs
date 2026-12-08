@@ -86,7 +86,7 @@ i.e., they belong to the contract model and therefore behave well under projecti
 
 The next diagram shows the Ledger of the above lock-unlock workflow and Bob's projection thereof.
 Every transaction shows its ledger effective time, which is also retained in Bob's projection.
-As Create nodes inherit the ledger creation time from the transaction by causal time monotonicity, they do not explicitly mention the LCT.
+As Create nodes inherit the ledger create time from the transaction by causal time monotonicity, they do not explicitly mention the LCT.
 Input contracts, in contrast, are taken out of their transaction context and therefore must be explicit about the LCT.
 
 <a id="da-ledger-lock-unlock-asset-ledger" />
@@ -95,7 +95,7 @@ Input contracts, in contrast, are taken out of their transaction context and the
 
 <img src="/images/docs_website/lock-unlock-asset.svg" className="align-center" style={{width: "100.0%"}} alt="The virtual global ledger for the lock-unlock workflow and Bob's projection thereof" />
 
-Causal time monotonicy ensures that queries about the total supply at a given point in time.
+Causal time monotonicity ensures that queries about the total supply at a given point in time are correct.
 For example, if we are interested in Alice's assets that are active at any LET, only one asset of Alice is considered as active:
 Contract #1 from `00:00:00` to `01:00:00`, #2 from `01:00:00` to `12:00:00` and #3 from `12:00:00` onwards.
 This consistency property holds for all valid assignments of LET.
@@ -124,7 +124,7 @@ Canton does not guarantee monotonicity of LET in the execution order to allow fo
 The LET must be chosen or at least constrained before submission to the synchronizer,
 because interpretation of the Ledger API commands can depend on this choice via the executed time observation functions such as `isLedgerTimeGE`.
 For example, the shape of the resulting transaction and even its informees can be different for different choices of the LET, and the submitting participant must know whom to involve in the processing of the transaction.
-Therefore, the LETs chosen individually by the every submitting participant likely will not naturally line up with the record times that the synchronizer assigns uniformly across all submissions.
+Therefore, the LETs chosen individually by every submitting participant likely will not naturally line up with the record times that the synchronizer assigns uniformly across all submissions.
 So if the synchronizer were to order the requests according to the chosen ledger times,
 it would likely have to reject many transactions with tight constraints on the LET as they are submitted out of order.
 Such unnecessary rejections reduce the overall throughput of accepted transactions.
@@ -157,16 +157,16 @@ the bounded skew ensures that the ledger effective time is also close to "real t
 Therefore, Daml applications should not interpret the value returned by [getTime](/appdev/reference/daml-language-reference#gettime) as a precise timestamp,
 but must consider such time readings to be slightly fuzzy.
 
-The skew bound for preparation times is [typically larger than for LET](/appdev/deep-dives/external-signing.mdx#time-limit-between-prepare-and-execute).
+The skew bound for preparation times is [typically larger than for LET](/appdev/deep-dives/external-signing#time-limit-between-prepare-and-execute).
 The Canton protocol uses the preparation time only internally, for example as a reference point for deduplication and expiry time bounds.
-For example, it guarantees that a prepared transaction expires after the preparation-time record-time skew has elapsed.
-The preparation time is signed as part of a [prepared transaction's metadata](/reference/grpc-ledger-api-reference/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#com-daml-ledger-api-v2-interactive-metadata), but the Ledger API updates do not expose it for accepted transactions.
+For example, it guarantees that a prepared transaction expires after the preparation-time record-time tolerance has elapsed.
+The preparation time is signed as part of a [prepared transaction's metadata](https://docs.canton.network/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#schema-com-daml-ledger-api-v2-interactive-metadata), but the Ledger API updates do not expose it for accepted transactions.
 
 ### Record time across synchronizers
 
 The Ledger Model does not prescribe or constrain how record times are assigned to transactions.
 In particular, record times need not increase monotonically with the ledger execution order.
-This is because the virtual global ledger uses a single execution order for multiple synchronizers and multiple synchornizers necessarily must tolerate some clock skew.
+This is because the virtual global ledger uses a single execution order for multiple synchronizers and multiple synchronizers necessarily must tolerate some clock skew.
 General queries by record time across synchronizers can therefore deliver unexpected results.
 
 <Info>
@@ -183,24 +183,24 @@ Transaction `TX 1`'s record time (RT) at `00:00:05` on synchronizer `Sync1` is a
 This ledger produces an unexpected result for Alice's wealth when we query all of Alice's assets by record time, [instead of by LET](#da-ledger-lock-unlock-asset-ledger).
 If we query for all assets of Alice that are active at the record time `00:00:04`, then both contracts #1 and #3 satisfy this condition:
 * Contract #1, Alice's asset before locking, is created at `00:00:01` and archived at `00:00:05` on synchronizer `Sync1`.
-* Contract #3, Alice's asset after locking is created at `00:00:03` on synchronizer `sync2` and not archived at all.
+* Contract #3, Alice's asset after locking is created at `00:00:03` on synchronizer `Sync2` and not archived at all.
 
 This result seems unexpected, as the creation of #3 in `TX 2` depends on #1 being archived in `TX 1` with the locked contract #2 witnessing the dependency.
 So a query by record time is not adequate to determine Alice's wealth: 
 She might wrongly believe that she owns assets worth 2 CHF.
 
-This query by record time suffers from the problem that it decouples the record time from the synchronizers,
+This query by record time suffers from the problem that it compares the record times across different synchronizers,
 which may have skewed clocks.
 For safety properties, the Canton protocol does not impose bounds on the allowed clock skew between synchronizers.
 Applications should therefore not assume such bounds either for safety properties.
 
 <Info>
-In practice, large clock skews between synchronizers typically results in availability issues.
+In practice, large clock skews between synchronizers typically result in availability issues.
 For example, the chosen LET for a transaction likely deviates from the assigned record times by more than the ledger-time record-time tolerance and the transaction is therefore rejected.
 The Canton protocol therefore assumes for availability that synchronizer clocks are reasonably synchronized.
 </Info>
 
-Note that the bounded skew does not give us a handle to answer queries such as ["in which transactions did Alice exhibit her locked asset"](da-ledger-lock-exhibit-unlock) either.
+Note that the bounded skew does not give us a handle to answer queries such as ["in which transactions did Alice exhibit her locked asset"](#da-ledger-lock-exhibit-unlock) either.
 For example, the following Ledger shows a possible assignment of record times to the transactions in the lock-exhibit-unlock workflow.
 `TX 3` to unlock the asset happens on another synchronizer `Sync2`, whose record time lags slightly behind `Sync1`'s.
 Accordingly, `TX 2`'s record time does not fall within the range of record times between the creation at `00:00:02` and the archival at `04:59:58`.
@@ -211,8 +211,6 @@ and Canton does not impose bounds on the clock skew for safety properties like s
 {/* https://lucid.app/lucidchart/25e5bdf5-711d-43e9-aba8-f2f0f758b7ad/edit */}
 
 <img src="/images/docs_website/lock-exhibit-unlock-asset-record-time.svg" className="align-center" style={{width: "100.0%"}} alt="The virtual global ledger for the lock-exhibit-unlock workflow with record times" />
-
-
 
 ## Assigning times
 
@@ -230,9 +228,9 @@ In most cases, Daml applications do not need to worry about preparation time, LE
 
 ### Interactive submissions
 
-For a submission via the [interactive submission service](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice), the times are assigned by the following process:
+For a submission via the [interactive submission service](/reference/protobuf/packages/com-daml-ledger-api-v2-interactive#interactivesubmissionservice), the times are assigned by the following process:
 
-1. A `PrepareSubmission` request can optionally specify a lower bound on the preparation time via the [`min_ledger_time_rel` or `min_ledger_time_abs` fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#com-daml-ledger-api-v2-interactive-minledgertime).
+1. A `PrepareSubmission` request can optionally specify a lower bound on the preparation time via the [`min_ledger_time_rel` or `min_ledger_time_abs` fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#schema-com-daml-ledger-api-v2-interactive-minledgertime).
    This defines a lower bound for the preparation time in relative and absolute terms, respectively.
 
 1. The preparing participant node sets the preparation time to the highest of the following values:
@@ -244,18 +242,18 @@ For a submission via the [interactive submission service](/reference/protobuf/op
    {/* TODO: https://github.com/DACH-NY/canton/issues/25311 Update this section once input contracts affect the lower bounds */}
    
    This preparation time is also used as the tentative LET of the transaction for the purpose of observing LET properties via `getTime`, `isLedgerTimeLE`, etc.
-   Daml interpretation keeps track of the largest interval of LETs containting the preparation time that would have resulted in the same interpretation, the so-called Ledger time boundary.
-   For example, with tentative LET `05:00:00`, `getTime` returns the `05:00:00` and shrinks the Ledger time boundary to the one-point interval `[05:00:00, 05:00:00]`.
-   And `isLedgerTimeLE 10:00:00` returns the result of comparing the given bound against the tentative LET, i.e., `true`, and constrains the Ledger time boundary to the interval `[MIN_VALUE, 10:00:00]`.
+   Daml interpretation keeps track of the largest interval of LETs containing the preparation time that would have resulted in the same interpretation, the so-called ledger time boundary.
+   For example, with tentative LET `05:00:00`, `getTime` returns `05:00:00` and shrinks the ledger time boundary to the one-point interval `[05:00:00, 05:00:00]`.
+   And `isLedgerTimeLE 10:00:00` returns the result of comparing the given bound against the tentative LET, i.e., `true`, and constrains the ledger time boundary to the interval `[MIN_VALUE, 10:00:00]`.
 
    If the tentative LET violates causal time monotonicity for one of the input contracts,
    the tentative LET is increased to the maximum LCT of the inputs and interpretation is restarted.
-   If no suitable ledger time is found after 3 iterations, the submission is rejected.
+   If no suitable ledger time is found after a few retries, the submission is rejected.
    
-   The Ledger time boundary is returned in the [prepared submission's metadata fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#com-daml-ledger-api-v2-interactive-metadata) `min_ledger_effective_time` and `max_ledger_effective_time`
+   The ledger time boundary is returned in the [prepared submission's metadata fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/preparesubmission#schema-com-daml-ledger-api-v2-interactive-metadata) `min_ledger_effective_time` and `max_ledger_effective_time`.
 
-1. An `ExecuteSubmission` request carries the Ledger time boundary from the prepare step.
-   Additionally, the user can specify a lower bound on the ledger time via the [`min_ledger_time_rel` or `min_ledger_time_abs` fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/executesubmission#com-daml-ledger-api-v2-interactive-minledgertime).
+1. An `ExecuteSubmission` request carries the ledger time boundary from the prepare step.
+   Additionally, the user can specify a lower bound on the ledger time via the [`min_ledger_time_rel` or `min_ledger_time_abs` fields](/reference/protobuf/operations/com-daml-ledger-api-v2-interactive/interactivesubmissionservice/executesubmission#schema-com-daml-ledger-api-v2-interactive-minledgertime).
    
 1. The executing participant node sets the LET for the transaction to the highest of the following values.
 
@@ -263,10 +261,10 @@ For a submission via the [interactive submission service](/reference/protobuf/op
    * `t_p + min_ledger_time_rel`, if `min_ledger_time_rel` is given
    * `min_ledger_time_abs`, if `min_ledger_time_abs` is given
 
-   If this LET falls outside of the Ledger time boundaries from the prepared submission,
-   the LET is adjusted to the closest boundary `min_ledger_effective_time` or `max_ledger_time_effective`.
-
-   Before submitting the request to the synchronizer, it checks that no input contract's ledger create times is after the chosen LET.
+   If this LET falls outside of the ledger time boundary from the prepared submission,
+   the LET is adjusted to the closest bound `min_ledger_effective_time` or `max_ledger_effective_time`.
+   
+   Before submitting the request to the synchronizer, it checks that no input contract's ledger create time is after the chosen LET and rejects the submission otherwise.
    
 1. When the Canton synchronizer processes the request, the sequencers assign the record time to the request.
 
@@ -275,7 +273,7 @@ For a submission via the [interactive submission service](/reference/protobuf/op
 
 ### Command service submissions
 
-For a submission via the [command service](/reference/protobuf/operations/com-daml-ledger-api-v2/commandservice), 
+For a submission via the [command service](/reference/protobuf/packages/com-daml-ledger-api-v2#commandservice),
 the process is essentially the same as for interactive submissions except for the following:
 
 * There is no separation between preparation and execution.
