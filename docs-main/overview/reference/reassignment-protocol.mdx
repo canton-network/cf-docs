@@ -20,8 +20,6 @@ sequenceDiagram
     participant S2 as Target Synchronizer (S2)
 
     Note over Sub,S2: Step 1 — Unassignment
-    Sub->>S2: Request time proof (target timestamp)
-    S2-->>Sub: Target timestamp
     Sub->>S1: Submit unassignment request
     S1->>S1: Sequence and distribute
     Note over S1: Confirming participants validate
@@ -44,19 +42,25 @@ The **reassignment counter** tracks the number of times a contract has been reas
 
 ### Target timestamp
 
-When an unassignment is submitted, a time proof is requested on the target synchronizer. This timestamp — the **target timestamp** — is used to perform validations related to the target synchronizer (package vetting, stakeholder hosting, and so on) during unassignment processing. Using a single fixed target-timestamp ensures all confirming participants run the same validations against the same topology snapshot.
+When an unassignment is submitted, the submitting participant builds the request (computation of the reassigning participants, package vetting on the target synchronizer) using an approximate snapshot of the target synchronizer's topology. It declares the timestamp of that snapshot — the **submitter target timestamp** — in the request.
+
+During the processing of the unassignment request, each [reassigning participant](#reassigning-participant) validates the conditions related to the target synchronizer against its own approximate snapshot of the target synchronizer's topology. The timestamp of that snapshot — the **local target timestamp** — is local to each participant, and there is no consensus on it. Because this snapshot may not yet reflect recent topology changes, a participant for which one of these validations fails sends an abstain verdict rather than a rejection.
 
 ### Reassigning participant
 
 A reassigning participant is connected to both the source and target synchronizers and hosts a stakeholder on both. This dual connectivity allows it to validate the full reassignment and guard against double spends.
 
-Formally, a participant `P` is a **reassigning participant** for a party `S` and contract `c` if all of the following hold:
+Formally, a participant is a **reassigning participant** for an unassignment or assignment request if the request lists it as a reassigning participant. An honest submitting participant lists, for a contract `c` and a party `S`, every participant `P` such that all of the following hold:
 
 - `S` is a stakeholder of `c`.
-- `S` is hosted by `P` on the target synchronizer at the [target timestamp](#target-timestamp).
-- `S` is hosted by `P` on the source synchronizer.
+- `S` is hosted by `P` on the source synchronizer at the time of the submission.
+- `S` is hosted by `P` on the target synchronizer at the [submitter target timestamp](#target-timestamp).
 
-The last condition is checked during submission using a recent topology snapshot and during phase 3 of the protocol using a topology snapshot at request time.
+During validation, each reassigning participant checks the following, using a topology snapshot at the sequencing time of the request for the source synchronizer and its [local target timestamp](#target-timestamp) for the target synchronizer:
+
+- Every reassigning participant hosts a stakeholder of `c` on both the source and the target synchronizer.
+- Every stakeholder of `c` is hosted on at least one reassigning participant.
+- Every signatory `S` of `c` has enough [signatory unassigning participants](#signatory-unassigning-participant) to meet the confirmation threshold of `S` on the source synchronizer, and enough [signatory assigning participants](#signatory-assigning-participant) to meet the confirmation threshold of `S` on the target synchronizer.
 
 ### Signatory unassigning participant
 
@@ -94,9 +98,14 @@ If the topology changes between unassignment and assignment, completing the reas
 
 This relaxed requirement has two motivations. First, a party that loses submission permission on a synchronizer after reassignment can still initiate a reassignment back, preserving the ability to exercise choices. Second, decentralized parties (which cannot submit Daml transactions) should still be able to submit reassignments for composability.
 
-## Assignment exclusivity
+## Automatic assignment
 
-This mechanism gives the initiator a window to complete the reassignment without interference, while still allowing other participants to finish an abandoned reassignment.
+Any stakeholder can submit the assignment as soon as the unassignment completes. To complete reassignments whose initiator does not submit the assignment, a participant automatically submits the assignment of unassignments it did not initiate, after a configurable delay. This delay leaves time for the submitter of the unassignment to submit the assignment itself. The participant also retries pending assignments when it reconnects to a synchronizer.
+
+Both settings are participant configuration under `canton.participants.<participant>.parameters.reassignments-config`:
+
+- `enable-automatic-assignment` (default `true`): whether the participant submits assignments automatically.
+- `automatic-assignment-delay` (default `60s`): the automatic assignment is submitted after a delay drawn between this value and twice this value, counted from the sequencing time of the unassignment.
 
 ## Automatic vs. explicit reassignment
 
@@ -128,7 +137,6 @@ Automatic reassignment is convenient but can cause unexpected contention. Both u
 
 - **Unassign ID**: An opaque identifier that uniquely identifies the reassignment, used to submit the assignment.
 - **Reassignment counter**: Number of times the contract has been reassigned.
-- **Assignment exclusivity**: The deadline before which only the unassignment submitter can submit the assignment.
 
 ### Assign command fields
 

@@ -81,7 +81,7 @@ The error categories allow you to group errors such that application logic can b
 
 {/* GENERATED_CANTON_ERROR_CODES_START */}
 
-{/* GENERATED_FROM source="digital-asset/canton" ref="v3.7.4" asset="canton-open-source-3.7.4.tar.gz" digest="sha256:83da2e30a43334a2126bbdd5b1076ee7cec69584d34090886a4b2b19ab4557cc" error_code_count="456" */}
+{/* GENERATED_FROM source="digital-asset/canton" ref="v3.8.0" asset="canton-open-source-3.8.0.tar.gz" digest="sha256:31905988ae3d3470ee0412ee912a03a78c72236737f925d08c401cc342e040c7" error_code_count="473" */}
 
 ## Error Codes Inventory
 
@@ -136,8 +136,8 @@ The error categories allow you to group errors such that application logic can b
 
 #### `UNAUTHENTICATED`
 
-- **Explanation:** This rejection is given if the submitted command does not contain a JWT token on a participant enforcing JWT authentication.
-- **Resolution:** Ask your participant operator or IDP provider to give you an appropriate JWT token.
+- **Explanation:** This rejection is given if the submitted command does not contain a JWT token, or contains an invalid JWT token on a participant enforcing JWT authentication.
+- **Resolution:** Ask your participant operator or IDP provider to give you a valid JWT token.
 - **Category:** `AuthInterceptorInvalidAuthenticationCredentials`
 - **Conveyance:** This error is logged with log-level WARN on the server side. It is exposed on the API with grpc-status UNAUTHENTICATED without any details for security reasons.
 
@@ -1361,6 +1361,15 @@ The error categories allow you to group errors such that application logic can b
 
 ### ParticipantErrorGroup › LedgerApiErrorGroup › JsonApiErrors
 
+<div id="error-code-json_api_cookie_auth_origin_not_allowed" />
+
+#### `JSON_API_COOKIE_AUTH_ORIGIN_NOT_ALLOWED`
+
+- **Explanation:** This error occurs when a websocket client authenticates with the JWT cookie, but the `Origin` header of the request is missing, is the opaque `null` origin, or is not listed in 'canton.participants.\<participant-id\>.http-ledger-api.websocket-config.cookie-auth-allowed-origins'. Browsers attach cookies to websocket handshakes started by any web site, so the check prevents cross-site websocket hijacking. The exact reason is logged on the participant, but not given to the client for security reasons.
+- **Resolution:** Send the token in the `Authorization` header or in the `Sec-WebSocket-Protocol` header instead, or ask the participant operator to add the origin of the web application to 'cookie-auth-allowed-origins'.
+- **Category:** `InsufficientPermission`
+- **Conveyance:** This error is logged with log-level WARN on the server side. It is exposed on the API with grpc-status PERMISSION_DENIED without any details for security reasons.
+
 <div id="error-code-json_api_maximum_list_elements_number_reached" />
 
 #### `JSON_API_MAXIMUM_LIST_ELEMENTS_NUMBER_REACHED`
@@ -1378,6 +1387,24 @@ The error categories allow you to group errors such that application logic can b
 - **Resolution:** Inspect the error message and ensure that: 1. The requested packages are uploaded on the participant node. 2. The topology state satisfies the required vetting for the interested parties
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
+
+<div id="error-code-json_api_websocket_binary_message_not_supported" />
+
+#### `JSON_API_WEBSOCKET_BINARY_MESSAGE_NOT_SUPPORTED`
+
+- **Explanation:** This error occurs when an inbound websocket message is in a binary format, which is not supported by the JSON Ledger API. The message is rejected, and the websocket connection is closed.
+- **Resolution:** Use a text-based format for the websocket message.
+- **Category:** `InvalidIndependentOfSystemState`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
+
+<div id="error-code-json_api_websocket_message_too_large" />
+
+#### `JSON_API_WEBSOCKET_MESSAGE_TOO_LARGE`
+
+- **Explanation:** This error occurs when a single inbound websocket message, including all of its fragments, exceeds the maximum inbound message size of the JSON Ledger API, configured with 'canton.participants.\<participant-id\>.http-ledger-api.max-inbound-message-size'. The message is rejected before it is fully received, and the websocket connection is closed.
+- **Resolution:** Send smaller messages, or ask the participant operator to increase 'max-inbound-message-size'.
+- **Category:** `InvalidIndependentOfSystemState`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
 
 ### ParticipantErrorGroup › LedgerApiErrorGroup › PackageServiceErrors
 
@@ -1479,8 +1506,8 @@ The error categories allow you to group errors such that application logic can b
 
 #### `DEPRECATED_API_DISABLED`
 
-- **Explanation:** This error is emitted when a request uses a deprecated Ledger API or JSON Ledger API endpoint that the participant operator disabled before its removal. The error message names the releases that deprecated the API and remove it.
-- **Resolution:** Migrate your application to the replacement named in the API documentation. Alternatively, remove the `= false` setting of the feature flag named in the error message (for example `canton.participants.\<participant\>.features.deprecated.enable-deprecated-endpoints-37` for the endpoints deprecated in Canton 3.7) from the participant configuration.
+- **Explanation:** This error is emitted when a request uses a deprecated Ledger API or JSON Ledger API endpoint that is disabled on the participant before its removal. The error message names the releases that deprecated the API and remove it.
+- **Resolution:** Migrate your application to the replacement named in the API documentation. Alternatively, set the feature flag named in the error message to `true` (for example `canton.participants.\<participant\>.features.deprecated.enable-deprecated-endpoints-37` for the endpoints deprecated in Canton 3.7) in the participant configuration.
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
 
@@ -1501,6 +1528,33 @@ The error categories allow you to group errors such that application logic can b
 - **Resolution:** This may be considered a security incident or a defect on the server. Please contact support or the providers of the disclosed contract payloads.
 - **Category:** `SecurityAlert`
 - **Conveyance:** This error is logged with log-level WARN on the server side. It is exposed on the API with grpc-status INVALID_ARGUMENT without any details for security reasons.
+
+<div id="error-code-event_format_filters_limit_exceeded" />
+
+#### `EVENT_FORMAT_FILTERS_LIMIT_EXCEEDED`
+
+- **Explanation:** This error is emitted when the total number of the filters derived from an event format (the expansion of template and interface filters across the requested parties) exceeds the defined maximum.
+- **Resolution:** Reduce the number of templates, interfaces or parties in the event format so that the total number of decomposed filters does not exceed the maximum.
+- **Category:** `InvalidIndependentOfSystemState`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
+
+<div id="error-code-field_cardinality_limit_exceeded" />
+
+#### `FIELD_CARDINALITY_LIMIT_EXCEEDED`
+
+- **Explanation:** This error is emitted when the number of elements in a ledger API request field is larger than the defined maximum.
+- **Resolution:** Reduce the number of elements in the field so that it does not exceed the maximum.
+- **Category:** `InvalidIndependentOfSystemState`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
+
+<div id="error-code-field_size_limit_exceeded" />
+
+#### `FIELD_SIZE_LIMIT_EXCEEDED`
+
+- **Explanation:** This error is emitted when the size of a ledger API request field, such as the number of bytes of a bytes field (for example a transaction hash), is larger than the defined maximum.
+- **Resolution:** Reduce the size of the field so that it does not exceed the maximum.
+- **Category:** `InvalidIndependentOfSystemState`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
 
 <div id="error-code-invalid_acs_page_token" />
 
@@ -1543,6 +1597,24 @@ The error categories allow you to group errors such that application logic can b
 #### `INVALID_FIELD`
 
 - **Explanation:** This error is emitted when a submitted ledger API command contains a field value that cannot be understood.
+- **Resolution:** Inspect the reason given and correct your application.
+- **Category:** `InvalidIndependentOfSystemState`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
+
+<div id="error-code-invalid_hosted_parties_continuation_token" />
+
+#### `INVALID_HOSTED_PARTIES_CONTINUATION_TOKEN`
+
+- **Explanation:** This error is emitted when a submitted hosted parties request contains a continuation token which cannot be verified. The token must be taken from a valid GetHostedPartiesResponse and used with the same hosted_at_offset and filter, with the same Canton participant running the same Canton version. These tokens are not intended to be stored and used much later under different circumstances.
+- **Resolution:** Inspect the reason given and correct your application.
+- **Category:** `InvalidIndependentOfSystemState`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
+
+<div id="error-code-invalid_hosted_parties_page_token" />
+
+#### `INVALID_HOSTED_PARTIES_PAGE_TOKEN`
+
+- **Explanation:** This error is emitted when a submitted ledger API request contains a page token which cannot be verified. When a hosted parties page request is made with a page token, the token must be taken from a valid GetHostedPartiesPageResponse and used with the same hosted_at_offset and filter, with the same Canton participant running the same Canton version. These tokens are not intended to be stored and used much later under different circumstances.
 - **Resolution:** Inspect the reason given and correct your application.
 - **Category:** `InvalidIndependentOfSystemState`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status INVALID_ARGUMENT including a detailed error message.
@@ -1841,6 +1913,15 @@ The error categories allow you to group errors such that application logic can b
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
 
+<div id="error-code-lsu_leftover_successor_state" />
+
+#### `LSU_LEFTOVER_SUCCESSOR_STATE`
+
+- **Explanation:** The participant has state for the successor physical synchronizer but no connection for it. In earlier Canton versions, connecting to the successor's sequencers before the participant upgraded could leave state with outdated topology. Deleting the successor's connection with `repair.delete_synchronizer_config` after connecting to it also leaves the state in place. The participant cannot tell these cases apart, so it refuses the upgrade.
+- **Resolution:** If the participant connected to the successor's sequencers before it upgraded, on an earlier Canton version, restore the participant from a backup taken before that connection. Otherwise, contact Canton support.
+- **Category:** `InvalidGivenCurrentSystemStateOther`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
+
 <div id="error-code-lsu_malformed_request" />
 
 #### `LSU_MALFORMED_REQUEST`
@@ -2097,6 +2178,15 @@ The error categories allow you to group errors such that application logic can b
 
 ### ParticipantErrorGroup › ReassignmentErrorGroup › ReassignmentSubmissionErrors
 
+<div id="error-code-reassignment_not_sequenced_timeout" />
+
+#### `REASSIGNMENT_NOT_SEQUENCED_TIMEOUT`
+
+- **Explanation:** This error occurs when the reassignment was not sequenced within the pre-defined max sequencing time and has therefore timed out. The max sequencing time is derived from the submission time and the sequencer client parameter default-max-sequencing-time-offset.
+- **Resolution:** Resubmit if the delay is caused by high load. Alternatively, the participant node operator can increase the sequencer client parameter default-max-sequencing-time-offset.
+- **Category:** `ContentionOnSharedResources`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status ABORTED including a detailed error message.
+
 <div id="error-code-reassignment_party_currently_onboarding" />
 
 #### `REASSIGNMENT_PARTY_CURRENTLY_ONBOARDING`
@@ -2105,6 +2195,15 @@ The error categories allow you to group errors such that application logic can b
 - **Resolution:** Wait for the party's onboarding to complete before submitting commands on their behalf.
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
+
+<div id="error-code-reassignment_submission_internal_error" />
+
+#### `REASSIGNMENT_SUBMISSION_INTERNAL_ERROR`
+
+- **Explanation:** An internal error occurred during reassignment submission.
+- **Resolution:** Please contact support and provide the failure reason.
+- **Category:** `SystemInternalAssumptionViolated`
+- **Conveyance:** This error is logged with log-level ERROR on the server side. It is exposed on the API with grpc-status INTERNAL without any details for security reasons.
 
 ### ParticipantErrorGroup › RepairServiceError
 
@@ -2246,15 +2345,6 @@ The error categories allow you to group errors such that application logic can b
 - **Resolution:** Check that the connection settings provided are correct. If they are but correspond to temporarily inactive sequencers, you may also turn off the validation.
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
-
-<div id="error-code-sync_service_became_passive" />
-
-#### `SYNC_SERVICE_BECAME_PASSIVE`
-
-- **Explanation:** This error is logged when a connected synchronizer is disconnected because the participant became passive.
-- **Resolution:** Fail over to the active participant replica.
-- **Category:** `TransientServerFailure`
-- **Conveyance:** This error is logged with log-level WARN on the server side and exposed on the API with grpc-status UNAVAILABLE including a detailed error message.
 
 <div id="error-code-sync_service_internal_error" />
 
@@ -2525,10 +2615,19 @@ The error categories allow you to group errors such that application logic can b
 
 #### `SYNCHRONIZER_ID_MISMATCH`
 
-- **Explanation:** This error indicates that the synchronizer id does not match the one that the participant expects. If this error happens on a first connect, then the synchronizer id defined in the synchronizer connection settings does not match the remote synchronizer. If this happens on a reconnect, then the remote synchronizer has been reset for some reason.
+- **Explanation:** This error indicates that the synchronizer id does not match the one that the participant expects. If this error happens on a first connect, then the synchronizer id defined in the synchronizer connection settings does not match the remote synchronizer. If this happens on a reconnect, then the remote synchronizer has been reset for some reason. This can also happen after an upgrade if the participant tries to reconnect to the predecessor's sequencers.
 - **Resolution:** Carefully verify the connection settings.
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
+
+<div id="error-code-synchronizer_upgrade_missed" />
+
+#### `SYNCHRONIZER_UPGRADE_MISSED`
+
+- **Explanation:** The connection is configured for one physical synchronizer, but its sequencers belong to a later physical synchronizer. Either the participant missed a synchronizer upgrade, or the connection was pointed at the successor's sequencers before the upgrade time.
+- **Resolution:** Upgrade the participant's binary if it doesn't support the successor's protocol version, then point the connection back at the configured synchronizer's sequencers while they are still running, so it upgrades normally. If the participant already connected to the successor's sequencers on an earlier Canton version, first restore it from a backup taken before that connection. Use `repair.perform_late_lsu` only as a last resort, if the configured synchronizer was decommissioned. Get the successor's physical synchronizer ID and the announced upgrade time from the synchronizer operator, and confirm with them that no other upgrade happened in between. If one did, contact Canton support. If none did, run `repair.perform_late_lsu` with the configured physical synchronizer ID from this error as the current ID, the successor ID, the announced upgrade time, and a connection config for the successor's sequencers, then reconnect.
+- **Category:** `InvalidGivenCurrentSystemStateOther`
+- **Conveyance:** This error is logged with log-level WARN on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
 
 ### ParticipantErrorGroup › TrafficEnforcementErrors
 
@@ -2549,6 +2648,15 @@ The error categories allow you to group errors such that application logic can b
 - **Resolution:** Retry shortly, use a new command id for a new command, or contact the participant operator if the problem continues. The error metadata contains `change_id_hash` and `submission_id`.
 - **Category:** `ContentionOnSharedResources`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status ABORTED including a detailed error message.
+
+<div id="error-code-traffic_cost_estimation_failed" />
+
+#### `TRAFFIC_COST_ESTIMATION_FAILED`
+
+- **Explanation:** Before sending a submission that needs reassignments, the participant estimates the traffic cost of the whole submission to check the account's balance. This error occurs if that estimate failed.
+- **Resolution:** Check the reason in the error message. Resubmit once the cause is fixed, for example after the participant reconnects to the synchronizer. Contact the participant operator if it keeps failing.
+- **Category:** `InvalidGivenCurrentSystemStateOther`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
 
 <div id="error-code-traffic_fatal_failure" />
 
@@ -2843,6 +2951,15 @@ The error categories allow you to group errors such that application logic can b
 - **Category:** `ContentionOnSharedResources`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status ABORTED including a detailed error message.
 
+<div id="error-code-no_processable_view" />
+
+#### `NO_PROCESSABLE_VIEW`
+
+- **Explanation:** This error occurs when the submitting participant cannot process any view of its own sequenced request, for example because it cannot decrypt them after a rotation of its encryption key.
+- **Resolution:** Resubmit the command or prepared transaction.
+- **Category:** `ContentionOnSharedResources`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status ABORTED including a detailed error message.
+
 <div id="error-code-no_view_with_valid_recipients" />
 
 #### `NO_VIEW_WITH_VALID_RECIPIENTS`
@@ -2900,10 +3017,10 @@ The error categories allow you to group errors such that application logic can b
 
 #### `SUBMISSION_DURING_SHUTDOWN`
 
-- **Explanation:** This error occurs when a command is submitted while the system is performing a shutdown.
+- **Explanation:** This error occurs when a command is submitted while the system is performing a shutdown or is passive.
 - **Resolution:** Assuming that the participant will restart or failover eventually, retry in a couple of seconds.
-- **Category:** `ContentionOnSharedResources`
-- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status ABORTED including a detailed error message.
+- **Category:** `TransientServerFailure`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status UNAVAILABLE including a detailed error message.
 
 <div id="error-code-submission_internal_error" />
 
@@ -3238,6 +3355,24 @@ The error categories allow you to group errors such that application logic can b
 - **Category:** `ContentionOnSharedResources`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status ABORTED including a detailed error message.
 
+<div id="error-code-sequencer_channel_session_key_not_accepted" />
+
+#### `SEQUENCER_CHANNEL_SESSION_KEY_NOT_ACCEPTED`
+
+- **Explanation:** A sequencer channel member did not accept the session key from the other channel member: the other member or the sequencer relaying the channel runs an incompatible version. The connection is retried.
+- **Resolution:** Check that both channel members and the sequencers relaying the channel run compatible versions.
+- **Category:** `BackgroundProcessDegradationWarning`
+- **Conveyance:** This error is logged with log-level WARN on the server side.
+
+<div id="error-code-sequencer_channel_session_key_rejected" />
+
+#### `SEQUENCER_CHANNEL_SESSION_KEY_REJECTED`
+
+- **Explanation:** A sequencer channel member received a session key message that failed an integrity check that neither a key rotation nor a version mismatch can explain. The member closes the channel connection, and the connection is retried.
+- **Resolution:** Investigate the sequencer the channel runs on and the other channel member.
+- **Category:** `SecurityAlert`
+- **Conveyance:** This error is logged with log-level WARN on the server side. It is exposed on the API with grpc-status INVALID_ARGUMENT without any details for security reasons.
+
 ### SequencerError
 
 <div id="error-code-block_not_found" />
@@ -3431,18 +3566,9 @@ The error categories allow you to group errors such that application logic can b
 #### `SEQUENCER_AGGREGATE_SUBMISSION_ALREADY_SENT`
 
 - **Explanation:** This error occurs when the sequencer has already sent out the aggregate submission for the request.
-- **Resolution:** This is expected to happen during operation of a system with aggregate submissions enabled. No action required. This error code has been modified to report Grpc RESOURCE_EXISTS and is used for synchronous rejects and async rejects starting with PV36.
+- **Resolution:** This is expected to happen during operation of a system with aggregate submissions enabled. No action required. This error code has been modified to report Grpc RESOURCE_EXISTS and is used for synchronous rejects and async rejects.
 - **Category:** `InvalidGivenCurrentSystemStateResourceExists`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status ALREADY_EXISTS including a detailed error message.
-
-<div id="error-code-sequencer_aggregate_submission_already_sent-2" />
-
-#### `SEQUENCER_AGGREGATE_SUBMISSION_ALREADY_SENT`
-
-- **Explanation:** This error occurs when the sequencer has already sent out the aggregate submission for the request.
-- **Resolution:** This is expected to happen during operation of a system with aggregate submissions enabled. No action required.
-- **Category:** `InvalidGivenCurrentSystemStateOther`
-- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
 
 <div id="error-code-sequencer_aggregate_submission_stuffing" />
 
@@ -3561,6 +3687,15 @@ The error categories allow you to group errors such that application logic can b
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
 
+<div id="error-code-sequencer_unauthorized_recipients" />
+
+#### `SEQUENCER_UNAUTHORIZED_RECIPIENTS`
+
+- **Explanation:** This error happens when a submission request specifies recipients that are known to the synchronizer but are not currently authorized to receive events.
+- **Resolution:** Check the synchronizer topology at the sequencing time and ensure that each recipient is active and authorized. Retry after correcting the topology or recipient list.
+- **Category:** `InvalidGivenCurrentSystemStateOther`
+- **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
+
 <div id="error-code-sequencer_unavailable" />
 
 #### `SEQUENCER_UNAVAILABLE`
@@ -3625,6 +3760,24 @@ The error categories allow you to group errors such that application logic can b
 - **Resolution:** Connect to another sequencer with older event history to consume the tombstoned events before reconnecting to the recently onboarded sequencer.
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
+
+<div id="error-code-sequencer_trust_assumption_violated" />
+
+#### `SEQUENCER_TRUST_ASSUMPTION_VIOLATED`
+
+- **Explanation:** This error is logged when a sequencer client has detected that the number of sequencers that have caused failures since the last successfully processed event has reached the trust threshold. Either the node has a local problem such as database corruption, or more sequencers are faulty than the trust threshold tolerates.
+- **Resolution:** If the node is connected to sufficiently many healthy sequencers, it will continue processing events. Otherwise, an investigation is recommended. If the problem is local, operator intervention is likely required. If the problem is due to faulty or malicious sequencers, fixing or replacing the sequencers is required. The node will recover automatically if the failures stop.
+- **Category:** `SecurityAlert`
+- **Conveyance:** This error is logged with log-level WARN on the server side. It is exposed on the API with grpc-status INVALID_ARGUMENT without any details for security reasons.
+
+<div id="error-code-sequencer_unreachable_trust_threshold" />
+
+#### `SEQUENCER_UNREACHABLE_TRUST_THRESHOLD`
+
+- **Explanation:** This error is logged when a sequencer client has detected that the number of sequencers that remain available for processing events is below the trust threshold, due to too many failing sequencers. This can happen even if the number of failing sequencers does not violate the trust assumption (i.e. remaining under the trust threshold), if the total number of sequencer connections available to the node is insufficient. It can be due either to a local problem such as database corruption, or to faulty or malicious sequencers. The node will keep retrying and recover automatically if the failures stop.
+- **Resolution:** An investigation is recommended. If the problem is local, operator intervention is likely required, and a restart may help. If the problem is due to faulty or malicious sequencers, fixing or replacing the sequencers is required. The node will keep retrying and recover automatically if the failures stop.
+- **Category:** `BackgroundProcessDegradationWarning`
+- **Conveyance:** This error is logged with log-level WARN on the server side.
 
 ### SignatureCheckError
 
@@ -4194,7 +4347,7 @@ The error categories allow you to group errors such that application logic can b
 
 #### `TOPOLOGY_INSUFFICIENT_SIGNATORY_ASSIGNING_PARTICIPANTS`
 
-- **Explanation:** This error indicates that a dangerous PartyToParticipant mapping was rejected. If the command is run, there will no longer be enough signatory-assigning participants (i.e., reassigning participants with confirmation permissions for assignments) to complete the ongoing reassignments, these reassignments will remain stuck.
+- **Explanation:** This error indicates that a dangerous PartyToParticipant mapping was rejected. If the command is run, there will no longer be enough signatory-assigning participants (i.e., reassigning participants with confirmation permissions for assignments) to complete the ongoing reassignments, these reassignments will remain stuck. If the party is not a signatory of the reassigned contracts, the mapping is rejected only if it leaves the party without any hosting participant.
 - **Resolution:** Set the ForceFlag.AllowInsufficientSignatoryAssigningParticipantsForParty if you really know what you are doing.
 - **Category:** `InvalidGivenCurrentSystemStateOther`
 - **Conveyance:** This error is logged with log-level INFO on the server side and exposed on the API with grpc-status FAILED_PRECONDITION including a detailed error message.
