@@ -53,11 +53,12 @@ to keep every version, or S3 Object Lock with a default retention period to prev
 enforce conditional writes with a bucket policy: Scan copies files into the committed bucket with CopyObject without
 conditional headers, which such a policy rejects.
 
-On Google Cloud Storage, set a soft delete policy on the committed bucket, for example with 90 days retention
-(`gcloud storage buckets update gs://<committed-bucket> --soft-delete-duration=90d`). Objects deleted from it by
-mistake can then be restored with `gcloud storage restore` during that period. The staging bucket is better without
-one (new buckets get 7 days by default; `--soft-delete-duration=0` disables it): Scan deletes its files there after copying
-them, and soft-deleted objects are billed until the retention ends.
+If your object store supports soft delete, enable it on the committed bucket with a retention period, for example 90
+days. Objects deleted from it by mistake can then be restored during that period. Do not enable it on the staging
+bucket: Scan deletes its files there after copying them, and soft-deleted objects are billed until the retention ends.
+For example, on Google Cloud Storage, `gcloud storage buckets update gs://<committed-bucket> --soft-delete-duration=90d`
+enables it on the committed bucket, and `--soft-delete-duration=0` disables the 7 days that new buckets get by default
+on the staging bucket.
 
 Store the HMAC keys in Kubernetes secrets, with the keys `accessKey` and `secretAccessKey`:
 
