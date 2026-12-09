@@ -3,6 +3,34 @@ title: "Splice"
 description: "Release notes and version history for Global Synchronizer software"
 ---
 
+## 0.10.6
+
+  - Canton: Upgrade Canton to [3.7.7](/global-synchronizer/release-notes/canton-releases/3-7-7).
+
+  - Deployment:
+
+    - Bump nginx to 1.31.10 to consume recent security fixes in OpenSSL 3.5.10. If you pin `NGINX_VERSION` yourself, update it to 1.31.10 or later.
+
+  - SV App
+
+    - Fix sequencer pruning, which stopped on SVs whose Scan has update history from before Splice 0.10.4:
+      since 0.10.4 the SV app skipped it without a warning. Sequencers that were not pruned in the meantime are
+      pruned again after the upgrade.
+
+    - Added the metrics `splice_sequencer_pruning_unpruned_span_hours` and `splice_sequencer_pruning_retention_hours`:
+      the hours of history the sequencer holds, and the configured retention period. The first staying well above
+      the second means that sequencer pruning is not running or is failing. Both are shown on the Sequencer Pruning
+      dashboard.
+
+    - The SV app config option `static-parameters-overrides` on a synchronizer node overrides static synchronizer
+      parameters such as `required-signing-algorithm-specs` and `required-signing-key-specs` when the SV app initializes
+      a new sequencer: on `local-synchronizer-nodes.successor` for a logical synchronizer upgrade, and on
+      `local-synchronizer-nodes.current` for a roll-forward upgrade. Set it, e.g. through an `ADDITIONAL_CONFIG_*`
+      entry in the `splice-sv-node` Helm chart's `additionalEnvVars`, only as agreed among the SVs: all SVs must set
+      identical values, as clients reject sequencers whose static parameters differ from the others'. The SV app checks
+      the overrides against the supported crypto schemes when it starts.
+
+
 ## 0.10.5
 
     - Canton: Upgrade Canton to [3.7.6](/global-synchronizer/release-notes/canton-releases/3-7-6).
