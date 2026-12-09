@@ -12,12 +12,12 @@ Every active contract on Canton is assigned to exactly one synchronizer at any g
 
 Validators store their parties' contract data locally. The synchronizer a contract is assigned to determines which sequencer and mediator handle its transactions, but the contract data itself remains on the validators that host the contract's stakeholders.
 
-## Unassignment and reassignment
+## Unassignment and assignment
 
-Contracts can be moved from one synchronizer to another through an unassignment/reassignment protocol:
+Contracts can be moved from one synchronizer to another through a reassignment protocol with two operations:
 
 1. **Unassignment** — The contract is removed from its current synchronizer. During this brief period, the contract cannot be used in transactions.
-2. **Reassignment** — The contract is assigned to the target synchronizer and becomes usable again.
+2. **Assignment** — The contract is assigned to the target synchronizer and becomes usable again.
 
 This operation is atomic from the perspective of the contract's stakeholders. The contract is never on two synchronizers at once, and it is never in a state where it could be lost.
 
@@ -29,8 +29,8 @@ sequenceDiagram
 
     V->>S1: Unassign contract
     S1-->>V: Confirm unassignment
-    V->>S2: Reassign contract
-    S2-->>V: Confirm reassignment
+    V->>S2: Assign contract
+    S2-->>V: Confirm assignment
     Note over V,S2: Contract is now assigned to Synchronizer B
 ```
 
@@ -172,15 +172,6 @@ The two steps can be visualized in the following diagram:
 
 The reassignment of a contract is thus a **non-atomic** procedure involving two confirmation requests on two distinct Synchronizers (the source and the target). Once the unassignment is successful, the contract is marked as **pending assignment** and cannot be used until the assignment is performed.
 
-Before presenting the reassignments from the point of view of the Ledger API, consider the following definition.
-
-<div id="def-multi-sync-reassignment-counter">
-
-Definition: **reassignment counter**
-The **reassignment counter** tracks the number of times a contract was reassigned. It is set to zero when the contract is created and increased by one with each unassignment. The unassignment event and the corresponding assignment event have the same reassignment counter.
-
-</div>
-
 ### Reassignment from Ledger API and application point of view
 
 The unassign command consists of the following fields:
@@ -192,7 +183,6 @@ The unassign command consists of the following fields:
 A successful unassignment yield an unassigned event which contains the following fields:
 
 - unassign id: Opaque identifier which uniquely identifies the reassignment and is used to submit the assignment.
-- reassignment counter: Number of times the contract was reassigned.
 
 The assign command consists of the following fields:
 
@@ -203,7 +193,6 @@ The assign command consists of the following fields:
 A successful assignment yield an assigned event which contains the following fields:
 
 - unassign id: Can be used to correlate unassigned and assigned events.
-- reassignment counter: The value is the same as in the unassigned event.
 - created event: Contract data (see `entering-leaving-visibility` to learn about the purpose).
 
 ### Running example
