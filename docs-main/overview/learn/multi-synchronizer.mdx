@@ -392,6 +392,19 @@ Note that the projection of events for each Synchronizer is causally consistent 
 
 Finally, recall from above that a Participant Node might learn about a contract with an assignment, so the updates stream isn't guaranteed to contain a `Created` or `Archived`.
 
+### Current assignation of a contract
+
+Applications may want to know which synchronizer holds a contract now in order to submit explicitly disclosed contracts (which only a stakeholder can reassign) or to keep reassignments to a minimum. Because the updates stream is not causal, the last seen activation is not a reliable current assignation.
+
+The following simple *eventually consistent* algorithm can be used to determine the current assignation of a contract:
+
+- Query the contract's ACS entries at an Ledger API offset. This can return `ActiveContract`, `IncompleteUnassigned` or `IncompleteAssigned`.
+- Ignore the incomplete entries.
+- Take the `ActiveContract` with the **highest record time** as the contract's current assignation.
+- If there is no active contract record, the current assignation is unknown.
+
+Under the assumption of synchronizer clocks being roughly in sync the algorithm above will provide correct answers most of the time. Even under synchronizer clock skews it will eventually converge to the correct assignation.
+
 ### Reassignments and contention
 
 An assignment is an activation and thus has a impact similar to a create. Similarly, an unassignment is a deactivation and has a similar impact than an archive. In particular, both assignments and unassignments lock the contract, which means that reassignments lead to contention with other workflows, including read-only transactions. This additional contention might be unexpected and difficult to debug if reassignments are done automatically by the Synchronizer router as part of transaction submission. It is advised to consider reassignments explicitly when designing Daml workflows such that contention can be minimized.
