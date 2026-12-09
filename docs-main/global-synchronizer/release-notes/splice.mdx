@@ -3,6 +3,36 @@ title: "Splice"
 description: "Release notes and version history for Global Synchronizer software"
 ---
 
+## 0.10.6
+
+  - Canton: Upgrade Canton to [3.7.7](/global-synchronizer/release-notes/canton-releases/3-7-7).
+
+    - This is a maintenance release that makes ML-DSA-65 signing generally available.
+      The next LSU after SVs have upgraded to 0.10.6 enables ML-DSA-65 support.
+      **Validators must upgrade** to 0.10.6 in order to stay connected to the global synchronizer after this LSU.
+
+  - Validators using `synchronizer.connectionType: "trust-single"` (Helm) or `start.sh -b -q (Docker Compose)`:
+
+    - We strongly recommend switching to the alternative configurations below before the next LSU. Connecting a validator to the global synchronizer through a static sequencer URL may break a validator during LSUs (to the point of having to restore from backup) and is therefore actively discouraged.
+    - On Helm: Switch to using `synchronizer.connectionType: "bft-custom"` with the trusted single SV's name and a threshold of `1`.
+    - On Docker Compose: Use `start.sh -B -u <TRUSTED_SCAN_URL> -S <TRUSTED_SV_NAME> -T 1` instead of `-b -q`.
+    - The `trust-single` synchronizer connection type and the `-b` and `-q` flags of Docker Compose's `start.sh` will be deprecated in Splice 0.11.0 and removed in 0.12.0.
+
+  - Deployment:
+
+    - Bump nginx to 1.31.10 to consume recent security fixes in OpenSSL 3.5.10. If you pin `NGINX_VERSION` yourself, update it to 1.31.10 or later.
+
+  - SV App
+
+    - Fix sequencer pruning, which stopped on SVs whose Scan has update history from before Splice 0.10.4:
+      since 0.10.4 the SV app skipped it without a warning. Sequencers that were not pruned in the meantime are
+      pruned again after the upgrade.
+
+    - Add new config option `static-parameters-overrides` that overrides static synchronizer
+      parameters such as `required-signing-algorithm-specs` and `required-signing-key-specs` when the SV app initializes a new sequencer.
+      Set it (via an `ADDITIONAL_CONFIG_*`) on `local-synchronizer-nodes.successor` for a logical synchronizer upgrade, and on `local-synchronizer-nodes.current` for a roll-forward upgrade.
+      Only use this in agreement with **all** other SVs: all SVs must set identical values, as clients reject sequencers whose static parameters differ from the others'.
+
 ## 0.10.5
 
     - Canton: Upgrade Canton to [3.7.6](/global-synchronizer/release-notes/canton-releases/3-7-6).
