@@ -5,6 +5,8 @@ description: "Economic model sustaining the Global Synchronizer: traffic fees, i
 
 Canton Coin (CC) is the economic engine of the Global Synchronizer. Validators, Super Validators, and application providers earn CC by contributing infrastructure and activity to the network. Users spend CC (by burning it) to purchase [synchronizer traffic](/global-synchronizer/deployment/synchronizer-traffic). The resulting burn-mint equilibrium ties the token's value to actual network utility.
 
+CC is implemented by the [Splice](https://github.com/canton-network/splice) Daml models, where it is called *Amulet* (hence `AmuletRules`). It implements the [CN Token Standard (CIP-0056)](/overview/reference/cip-0056), through which wallets and applications hold and transfer it.
+
 This page describes the tokenomics as currently implemented on MainNet. [Changes to the Tokenomics](#changes-to-the-tokenomics) lists upcoming changes and how the design has evolved since the [Canton Coin white paper](https://www.digitalasset.com/hubfs/Canton%20Network%20Files/Documents%20(whitepapers%2c%20etc...)/Canton%20Coin_%20A%20Canton-Network-native%20payment%20application.pdf).
 
 ## Burn-Mint Equilibrium
@@ -78,7 +80,7 @@ Validators earn rewards for the CC burned by the parties they host, which in pra
 
 ### Application Tranche
 
-Only featured applications earn app rewards. A featured app records activity by creating `FeaturedAppActivityMarker` contracts in its transactions for economically meaningful events, such as asset transfers; a CC transfer that the app features with its `FeaturedAppRight` creates one as well. Each marker counts as `featuredAppActivityMarkerAmount` USD of activity, times the marker's weight. Featured activity is rewarded at up to `featuredAppRewardCap` CC per CC of activity, which the Super Validators have set to 0.79 as part of [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#adjust-featured-app-reward-cap); the rest of the tranche goes to the unminted pool. See [App Rewards](/appdev/app-rewards) for how to get featured and record activity.
+Only featured applications earn app rewards. A featured app records activity by creating `FeaturedAppActivityMarker` contracts in its transactions for economically meaningful events, such as asset transfers; a CC transfer that the app features with its `FeaturedAppRight` creates one as well. Each marker counts as `featuredAppActivityMarkerAmount` USD of activity, times the marker's weight. Featured activity is rewarded at up to `featuredAppRewardCap` CC per CC of activity, which the Super Validators have set to 0.79 as part of [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#adjust-featured-app-reward-cap); the rest of the tranche goes to the unminted pool. An app becomes featured when the Super Validators grant its provider party a `FeaturedAppRight` by vote, after review by the Tokenomics Committee. See [App Rewards](/appdev/app-rewards#getting-featured) for how to apply, how to self-feature on DevNet, and how to record activity.
 
 ### Super Validator Tranche
 
@@ -116,7 +118,7 @@ Fee and issuance parameters are stored on the **`AmuletRules`** contract, which 
 
 CC transfers and locks charge no fees. Besides traffic, two small fees remain, both paid by burning CC:
 
-- **Holding fee** -- a fixed USD-denominated fee per coin contract (UTXO) per round, independent of the coin's amount, which incentivizes merging small coins to reduce on-ledger storage. It is not charged on transfers, but only when the SVs expire a coin whose accumulated holding fees exceed its amount.
+- **Holding fee** -- CC uses a UTXO model: each coin is an `Amulet` contract, and a transfer consumes input coins and creates new ones for the receiver and for the change. Each coin accrues a fixed holding fee per round, independent of its amount (set in USD and converted to CC when the coin is created), which incentivizes merging small coins to reduce on-ledger storage. The fee is not charged on transfers: once a coin's accrued holding fees exceed its amount, the SVs expire it with `Amulet_ExpireV2`, which burns it in full. Wallets should therefore merge small coins: the validator app does so for the parties it hosts locally, and wallet providers can do so for external parties through [merge delegations](/appdev/deep-dives/token-standard#holding-utxo-management).
 - **Transfer preapproval fee** -- `transferPreapprovalFee`, charged for keeping a transfer preapproval beyond its free initial period.
 
 ### Snapshot Contracts
@@ -175,6 +177,7 @@ Newest first:
 
 ## Further Reading
 
+- [Canton Coin and the Global Synchronizer](/overview/understand/canton-coin) -- conceptual overview of CC and how to obtain it
 - [Canton Coin white paper](https://www.digitalasset.com/hubfs/Canton%20Network%20Files/Documents%20(whitepapers%2c%20etc...)/Canton%20Coin_%20A%20Canton-Network-native%20payment%20application.pdf) -- full technical specification of the burn-mint mechanism
 - [Canton Network white paper](https://www.digitalasset.com/hubfs/Canton/Canton%20Network%20-%20White%20Paper.pdf) -- broader network architecture and design
 - [CIP repository](https://github.com/canton-foundation/cips) -- governance proposals including fee and reward changes
