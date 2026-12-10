@@ -64,7 +64,7 @@ The issuance curve determines how much CC can be minted in each round. Each roun
 
 1. **Development fund** -- 5% of each round's issuance is set aside for the development fund under [CIP-0082](https://github.com/canton-foundation/cips/blob/main/cip-0082/cip-0082.md).
 2. **Reward tranches** -- the rest, the round's *reward issuance*, is split by fixed percentages into a validator tranche, an application tranche, and a Super Validator tranche.
-3. **Minting within a tranche** -- validators and application providers mint from their tranche in proportion to their recorded activity, up to a cap on the CC minted per CC their activity burned. Super Validators mint their tranche in proportion to their weights.
+3. **Minting within a tranche** -- validators and application providers mint from their tranche in proportion to their recorded activity, up to a cap on the CC minted per CC of recorded activity. Super Validators mint their tranche in proportion to their weights.
 4. **Unminted rewards** -- whatever is not minted from a tranche goes to a pool of unminted rewards: because the recorded activity does not reach the tranche under the caps, or because rewards are not claimed in time.
 
 The Super Validator tranche is fixed: it does not grow when validators or application providers mint less than their tranches. No party receives unminted rewards automatically: Super Validators decide by on-ledger governance votes to mint amounts from the pool to a beneficiary ([CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md)) or to burn them ([CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md)).
@@ -88,14 +88,16 @@ Validators record activity by burning CC, in particular to purchase traffic: eac
 
 ### Application Tranche
 
-With traffic-based app rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)), application activity is measured from the traffic that confirmed transactions consume on the Global Synchronizer. Two kinds of activity are recorded, both measured in traffic burned:
+Featured apps record activity by creating `FeaturedAppActivityMarker` contracts in their transactions for economically meaningful events, such as asset transfers. SV automation converts each marker into an `AppRewardCoupon` for `featuredAppActivityMarkerAmount` USD of activity, converted to CC at the round's conversion rate. The tranche is split in two steps: first among all app activity at up to `unfeaturedAppRewardCap` CC per CC of activity, then the remainder among featured app activity up to `featuredAppRewardCap`. The rest goes to the unminted pool.
+
+#### Traffic-Based App Rewards
+
+[CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md) is approved but not yet activated. Once activated, it replaces activity markers by measuring application activity from the traffic that confirmed transactions consume on the Global Synchronizer. Two kinds of activity are recorded, both measured in traffic burned:
 
 - **App activity** -- the traffic cost of a user-submitted transaction is split among the featured app providers that confirm it, in proportion to the sizes of the parts of the transaction they confirm. The traffic cost of a transaction submitted by a featured app is recorded in full as that app's activity.
 - **Asset activity** -- when a featured asset-moving app submits a transaction, an extra `extraFeaturedAssetActivityWeight` (default 20%) of its traffic cost is split among the featured assets used in the transaction, with at most `maxExtraFeaturedAssetActivityWeightPerAsset` (default 10%) per asset. Canton Coin counts as a featured asset whose asset activity is assigned to the submitting app.
 
-The application tranche first rewards app activity, at up to `featuredAppRewardCap` CC per CC of traffic burned (0.79 per CIP-0104). What remains of the tranche rewards asset activity at the same cap, and the rest goes to the unminted pool. See [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) for how rewards are computed, paid out as coupons, and activated.
-
-Before traffic-based app rewards are activated, app activity is recorded with `FeaturedAppActivityMarker` contracts, and the tranche is split in two steps: first among all apps at up to `unfeaturedAppRewardCap`, then the remainder among featured apps up to `featuredAppRewardCap`.
+The application tranche then first rewards app activity, at up to `featuredAppRewardCap` CC per CC of traffic burned (set to 0.79 by CIP-0104). What remains of the tranche rewards asset activity at the same cap, and the rest goes to the unminted pool. `unfeaturedAppRewardCap` is no longer used. See [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) for how rewards are computed, paid out as coupons, and activated.
 
 ## Fee Schedules and Round Snapshots
 
