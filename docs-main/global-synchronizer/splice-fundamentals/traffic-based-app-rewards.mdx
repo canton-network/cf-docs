@@ -11,18 +11,25 @@ introduces traffic-based app rewards, replacing the on-ledger
 computation based on actual network traffic. This provides more accurate and
 scalable reward accounting for featured app providers.
 
+<Note>
+CIP-0104 is approved, but traffic-based app rewards are not yet activated on MainNet:
+featured app activity markers remain the current mechanism there. See
+[Tokenomics of the Global Synchronizer](/overview/reference/tokenomics-of-gsync#traffic-based-app-rewards)
+for how the change fits into the overall tokenomics, and [Activation](#activation) below.
+</Note>
+
 ## Why Traffic-Based Rewards
 
-The previous reward mechanism relied on `Splice.Amulet.FeaturedAppActivityMarker`
-contracts created on-ledger during transactions. This approach had several
+The marker-based reward mechanism relies on `Splice.Amulet.FeaturedAppActivityMarker`
+contracts created on-ledger during transactions. This approach has several
 limitations:
 
-- **Misalignment with actual costs**: activity markers did not correlate
+- **Misalignment with actual costs**: activity markers do not correlate
   directly with the traffic burned by an application, leading to discrepancies
   between claimed and actual network usage.
-- **Governance burden**: assessing and governing activity markers was complex
+- **Governance burden**: assessing and governing activity markers is complex
   and time-consuming, creating pressure to centralize governance decisions.
-- **Performance impact**: creating markers involved the DSO party in every
+- **Performance impact**: creating markers involves the DSO party in every
   transaction, increasing transaction size and reducing throughput available
   for economically useful activity.
 
@@ -95,12 +102,12 @@ for a specific party and round. They differ from
 The reward computation is split across two components on each SV node:
 
 1. The **Scan app** ingests traffic summaries from the sequencer alongside
-   mediator verdicts. For each transaction, it computes per-party app activity
-   weights — the sum of traffic costs for all transactions where a party was a
-   featured app provider in a given round. When a round closes, the Scan app
-   aggregates activity weights into per-party reward totals, applies the
-   minting allowance threshold defined in `RewardConfig`, and builds
-   a Merkle tree commitment of this round's app reward minting allowances.
+   mediator verdicts, and computes app and asset activity records for each
+   transaction (see [Activity records](#activity-records) below). When a round
+   closes, the Scan app aggregates the activity records into per-party reward
+   totals, applies the minting allowance threshold defined in `RewardConfig`,
+   and builds a Merkle tree commitment of this round's app reward minting
+   allowances.
 
 2. The **SV app** drives the on-ledger creation of
    `Splice.Amulet.RewardCouponV2` contracts based on the data computed by
@@ -112,30 +119,68 @@ The reward computation is split across two components on each SV node:
    Scan, creating `Splice.Amulet.RewardCouponV2` contracts for each eligible
    party at the leaf nodes.
 
+## Activity records
+
+Activity is measured in bytes of traffic. Each confirmed transaction is attributed
+to the earliest round that is open when it is sequenced, and recorded in one of two ways
+(see [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#app-and-asset-activity-record-computation)):
+
+- **User-submitted transaction**: its total traffic cost is recorded as *app activity*
+  of the featured app providers that confirm it, split in proportion to the traffic
+  of the envelopes each of them confirms.
+- **Transaction submitted by a featured app** (the app's party or one of its operations parties
+  submits it, and the app confirms it): its total traffic cost is recorded as app activity of that app.
+  If the app is a *featured asset mover*, an extra `extraFeaturedAssetActivityWeight` times the traffic cost
+  is recorded as *asset activity* of the featured assets that confirm parts of the transaction,
+  split in proportion to the traffic of the envelopes each confirms:
+  - no asset receives more than `maxExtraFeaturedAssetActivityWeightPerAsset` times the traffic cost;
+    the excess is redistributed once among the remaining assets;
+  - each asset's activity is multiplied by the submitting app's and the asset's `activityWeight`
+    (from their `FeaturedAppRight`, default `1.0`);
+  - Canton Coin counts as a featured asset, confirmed by the DSO party, with weight `dsoAppActivityWeight`;
+    its asset activity is credited to the submitting app.
+
+The app category (basic featured app, featured asset mover, featured asset), the operations parties and
+the `activityWeight` are metadata on the `FeaturedAppRight`, managed by SV vote. `activityWeight` only
+affects asset activity; app activity is not weighted.
+
 ## Reward computation formula
 
 Scan computes each party's app reward for a round as follows (see
-[CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#app-reward-computation)):
-specifies the exact computation Scan performs each round:
+[CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#app-reward-computation)).
+App activity is rewarded first; what remains of the application tranche rewards asset activity at the same cap:
 
 ```
-total_featured_app_burn_CC = (total_featured_app_traffic / 1,000,000) * traffic_price_in_CC_per_MB
+traffic_price_CC_per_MB = trafficPrice / amuletPrice
 
-per_app_minting_allowance0 =
-  (total_app_traffic / 1,000,000) * traffic_price_in_CC_per_MB * issuance_per_featured_app_weight
+round_allowance_CC = amulet_to_issue_in_round * (1 - developmentFundPercentage) * appRewardPercentage
 
-per_app_minting_allowance =
-  if per_app_minting_allowance0 >= app_reward_coupon_threshold_CC
-    then per_app_minting_allowance0
-    else 0
+total_app_burn_CC   = (total_app_activity   / 1,000,000) * traffic_price_CC_per_MB
+total_asset_burn_CC = (total_asset_activity / 1,000,000) * traffic_price_CC_per_MB
+
+app_allowance_CC   = min(round_allowance_CC, featuredAppRewardCap * total_app_burn_CC)
+asset_allowance_CC = min(round_allowance_CC - app_allowance_CC, featuredAppRewardCap * total_asset_burn_CC)
+
+issuance_per_app_burn_CC   = app_allowance_CC   / total_app_burn_CC     (0 if there is no app activity)
+issuance_per_asset_burn_CC = asset_allowance_CC / total_asset_burn_CC   (0 if there is no asset activity)
+
+party_allowance0 = app_burn_CC[party]   * issuance_per_app_burn_CC
+                 + asset_burn_CC[party] * issuance_per_asset_burn_CC
+
+party_allowance = if party_allowance0 >= appRewardCouponThreshold / amuletPrice
+                    then party_allowance0
+                    else 0
 ```
 
-- `total_app_traffic` is the sum of a party's activity record weights for the round (in bytes) -- see [Splitting Total User Burn](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#splitting-total-user-burn) for how traffic is attributed across apps when multiple app confirmers share a confirmation request.
-- `traffic_price_in_CC_per_MB` is `extraTrafficPrice` (see [Synchronizer Traffic](/global-synchronizer/deployment/synchronizer-traffic#calculating-traffic-cost)) converted to CC at the round's `amuletPrice`.
-- `issuance_per_featured_app_weight` is the CC minted per CC of featured app burn in the round: the round's app reward tranche divided by `total_featured_app_burn_CC`, capped at `featuredAppRewardCap` (see [Application Tranche](/overview/reference/tokenomics-of-gsync#application-tranche)).
-- `app_reward_coupon_threshold_CC` is `appRewardCouponThreshold` (from [RewardConfig](#rewardconfig) below) converted to CC at the round's conversion rate. A party whose allowance falls below it gets no coupon for that round; the reward is burned, not carried forward.
-
-A party's `activityWeight` on its `FeaturedAppRight` (default `1.0`) multiplies its share of `total_app_traffic` before this computation, so featured apps with a higher weight earn proportionally more per byte of traffic their users burn.
+- `amulet_to_issue_in_round` is `amuletToIssuePerYear` divided by the number of rounds per year.
+  `developmentFundPercentage`, `appRewardPercentage` and `featuredAppRewardCap` come from the round's `IssuanceConfig`
+  (see [Issuance Parameters](/overview/reference/tokenomics-of-gsync#issuance-parameters)).
+- `trafficPrice` and `amuletPrice` are the extra traffic price (USD/MB) and the CC price (USD/CC) snapshotted on the round's `OpenMiningRound`.
+- `total_app_activity` and `total_asset_activity` are the sums of all parties' [activity records](#activity-records) for the round, in bytes;
+  `app_burn_CC[party]` and `asset_burn_CC[party]` are the same conversion for one party's records.
+- The part of the tranche that neither app nor asset activity uses goes to the unminted pool.
+  A party whose allowance falls below the threshold gets no coupon for that round; its reward is not minted at all:
+  it is neither carried forward nor added to the unminted pool.
 
 ## Activation
 
@@ -159,6 +204,9 @@ votes.
 | `batchSize` | `Int` | Batch size for building the Merkle tree over minting allowances. | 100 |
 | `rewardCouponTimeToLive` | `RelTime` | TTL for `RewardCouponV2` coupons. Supports batching of collection across 12 hours with a 24-hour prepare-submission delay. | 36 hours |
 | `appRewardCouponThreshold` | `Decimal` | Minimum reward amount in USD below which no coupon is created for a party in a given round. Not enforced in Daml; applied when building the Merkle tree. | 0.5 USD |
+| `extraFeaturedAssetActivityWeight` | `Optional Decimal` | Share of a featured asset mover's traffic cost that is recorded as extra asset activity. | 0.2 |
+| `maxExtraFeaturedAssetActivityWeightPerAsset` | `Optional Decimal` | Maximum share of a transaction's traffic cost recorded as asset activity for a single asset. | 0.1 |
+| `dsoAppActivityWeight` | `Optional Decimal` | Weight of Canton Coin's asset activity, which is credited to the submitting app. | 0.1 |
 
 ## Further Reading
 
