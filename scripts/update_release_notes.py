@@ -24,6 +24,10 @@ PACKAGE_HEADING_RE = re.compile(
 )
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 ANGLE_PLACEHOLDER_RE = re.compile(r"<([^>\n]+)>")
+# The wallet repository was renamed twice; older release bodies still link to the old names.
+LEGACY_WALLET_REPO_URL_RE = re.compile(
+    r"https://github\.com/(?:hyperledger-labs/splice-wallet-kernel|canton-network/wallet-gateway)/"
+)
 
 
 @dataclass(frozen=True, order=True)
@@ -250,6 +254,7 @@ def escape_mdx(markdown: str) -> str:
 
 def normalize_package_release_body(body: str) -> str:
     markdown = PACKAGE_HEADING_RE.sub(r"## \g<version> — \g<date>", body.strip())
+    markdown = LEGACY_WALLET_REPO_URL_RE.sub(f"https://github.com/{PACKAGE_RELEASE_REPO}/", markdown)
     return escape_mdx(markdown)
 
 

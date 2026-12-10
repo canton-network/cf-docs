@@ -1,0 +1,21 @@
+
+```haskell
+    let asset = SimpleAsset with
+         issuer = bank
+         owner = alice
+         asset = "1 CHF"
+    before <- submit bank $ do createCmd asset
+
+    let expiresAt = now `addRelTime` (hours 10)
+    locked <- submit (actAs [alice, bob]) $ do
+      exerciseCmd before $ Lock with holder = bob, expiresAt = expiresAt
+
+    passTime $ hours 5
+
+    submit alice $ do
+      exerciseCmd locked $ Exhibit with viewer = vivian
+
+    passTime $ seconds (- 1)
+
+    after <- submit bob $ do exerciseCmd locked Unlock
+```
