@@ -3,31 +3,13 @@ title: "App Rewards"
 description: "How applications earn Canton Coin rewards on the Canton Network through featured app activity and reward coupons"
 ---
 
-The Canton Network incentivizes application providers through a reward system tied to network activity. Applications that generate value on the network can earn Canton Coin (CC) as rewards.
+The Canton Network incentivizes application providers through a reward system tied to network activity. Featured applications earn Canton Coin (CC) from the application tranche of each round's issuance; see [Application Tranche](/overview/reference/tokenomics-of-gsync#application-tranche).
 
-The network is transitioning from on-ledger activity markers to
-[traffic-based app rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards)
-under [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md).
-Both mechanisms require your application to be [featured](#getting-featured).
-
-## Traffic-Based App Rewards (CIP-0104)
-
-With traffic-based app rewards enabled, featured app providers earn rewards
-automatically based on actual network traffic — no application code changes
-are required. Once traffic-based rewards are active, app providers may
-remove calls that create `FeaturedAppActivityMarker` contracts to save on
-traffic costs.
-
-Traffic-based rewards can be shared with beneficiaries before minting. See
-[Reward Sharing](/global-synchronizer/splice-fundamentals/reward-sharing)
-for details.
-
-For details on how traffic-based app rewards are computed, see
-[Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards).
+On MainNet, apps record their activity with on-ledger `FeaturedAppActivityMarker` contracts. [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md) approved replacing them with [traffic-based app rewards](#upcoming-traffic-based-app-rewards-cip-0104), which are not yet activated. Both mechanisms require your application to be [featured](#getting-featured).
 
 ## Getting Featured
 
-Only **featured applications** are eligible for app rewards — whether through traffic-based rewards or activity markers (see [CIP-0078](https://github.com/canton-foundation/cips/blob/main/cip-0078/cip-0078.md)).
+Only **featured applications** are eligible for app rewards (see [CIP-0078](https://github.com/canton-foundation/cips/blob/main/cip-0078/cip-0078.md)).
 
 To get your application featured:
 
@@ -42,26 +24,27 @@ On DevNet, you can register your application as self-featured for testing purpos
 
 Self-featuring on DevNet does not require CF approval. It is intended purely for development and integration testing of the reward flow.
 
-## Activity Markers (Legacy)
-
-Before CIP-0104, application rewards used on-ledger `FeaturedAppActivityMarker`
-contracts. This mechanism remains active during the transition period.
+## Activity Markers
 
 The flow:
 
-1. Your application creates transactions on the Global Synchronizer (e.g., users exercise choices, create contracts)
-2. Your app's automation creates a `FeaturedAppActivityMarker` referencing that activity
-3. SV automation validates the marker and creates an `AppRewardCoupon`
-4. At the end of the reward round, the coupon is included in the CC minting calculation
-5. Your application provider party receives CC proportional to the activity
+1. Your application's Daml code creates a `FeaturedAppActivityMarker` inside the business transaction that performs an economically meaningful action (e.g., an asset transfer), by exercising `FeaturedAppRight_CreateActivityMarker` on your `FeaturedAppRight`. A CC transfer that your app features with its `FeaturedAppRight` creates a marker as well.
+2. SV automation converts the marker into an `AppRewardCoupon` for the marker's beneficiary.
+3. Once the round moves to issuing, the beneficiary mints CC for the coupon, in proportion to the marker's weight and up to `featuredAppRewardCap`.
+
+See [Featured App Activity Markers](/appdev/modules/m4-featured-app-activity-marker) for how to create markers.
 
 ## Minting Delegation
 
-If your application generates activity on behalf of external parties (e.g., end users interacting through your platform), you can delegate minting rights. Minting delegation allows a validator to mint rewards on behalf of another party, which is useful when your application's transaction-submitting validator differs from the party that should receive the reward.
+Rewards must be minted by the party entitled to them while the round is issuing. The validator app does this automatically for the parties it hosts locally. An external party hosted on a validator signs its own transactions, so it can set up a [minting delegation](/global-synchronizer/splice-fundamentals/rewards-minting) that lets a party on that validator mint its rewards on its behalf.
 
-## Fee Structure
+## Costs
 
-Canton Network does not charge fees on CC transfers between parties. The only cost associated with network usage is traffic -- the transaction fee paid by the submitting validator. Application rewards are a separate mechanism that compensates app providers for generating network activity, independent of traffic costs.
+Canton Network does not charge fees on CC transfers. Your costs are the traffic consumed by the transactions you submit and the holding fee on the CC coins you hold; see [Fee Schedules and Round Snapshots](/overview/reference/tokenomics-of-gsync#fee-schedules-and-round-snapshots). App rewards are independent of these costs.
+
+## Upcoming: Traffic-Based App Rewards (CIP-0104)
+
+Once traffic-based app rewards are activated, the SVs measure featured app activity from the traffic of the transactions the app submits or confirms, so apps no longer need to create markers; app providers may then remove marker creation to save traffic. Rewards can be shared with beneficiaries before minting; see [Reward Sharing](/global-synchronizer/splice-fundamentals/reward-sharing). See [Traffic-Based App Rewards](/overview/reference/tokenomics-of-gsync#traffic-based-app-rewards) for the status and [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) for the computation.
 
 ## Further Reading
 
