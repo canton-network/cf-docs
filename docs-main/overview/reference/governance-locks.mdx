@@ -27,7 +27,7 @@ Two CIPs define locking requirements, and a third specifies how they are enforce
 - **Lock kind:** the purpose of the lock: `sv-lock`, `fa-lock`, or `provisional-fa-lock`. See [Lock Kinds and Vesting Periods](#lock-kinds-and-vesting-periods).
 - **Locked and vesting:** a lock is either locked, or vesting after an unlock. Only locked CC counts toward locking requirements. Vested CC is returned to the lock owner when the owner withdraws it. See [Withdraw Vested Funds](#withdraw-vested-funds).
 - **Minimum lock amount:** every lock must hold at least 10,000 CC. The minimum applies to every action that produces an additional lock, such as a new lock, a partial unlock, or a partial substitution: each resulting lock must hold at least the minimum. An action on the full amount of a lock is always allowed. Lock amounts that are multiples of the minimum make partial unlocks and substitutions easier.
-- **Automatic merging:** a new lock with the same owner, kind, subject, and vesting state as an existing lock merges into the existing lock. Use this to top up a lock.
+- **Automatic merging:** a new lock with the same owner, kind, subject, vesting state, and controllers as an existing lock merges into the existing lock. Use this to top up a lock.
 
 ### Lock Kinds and Vesting Periods
 
@@ -121,7 +121,7 @@ Values use these formats:
 | Amount in a memo key | A plain number of CC, without commas, spaces, or units | `10000` |
 | Time | ISO 8601 in UTC, ending in `Z` | `2026-10-24T00:00:00Z` |
 | Vesting duration and end time | An integer number of microseconds, copied from the lock's **Description** | `31557600000000` |
-| Controllers | A JSON list of controller sets, each a list of full party IDs. See [Custom Controllers](#custom-controllers). | `[["example-custodian::12200cc0…7346"]]` |
+| Controllers | A JSON list of controller sets, each a list of full party IDs. See [Custom Controllers](#custom-controllers). | `[["example-custodian::12200cc0ace45dd89c627d67669391ce0cf519dffff1aeedd643a56b2fe822f37346"]]` |
 
 Some actions act on an existing lock, and their memo identifies that lock by its kind, subject, status, and controllers. For these actions, open the lock's row on the **Offers** page and copy the values from its **Description**.
 
@@ -248,7 +248,7 @@ After submitting the transfer, the **Offers** page shows the new lock as a pendi
 
 ## Top Up a Lock
 
-To add CC to an existing lock, send another create request. Use the [Create a Lock](#create-a-lock) template with the same `lock-kind` and `lock-subject` as the existing lock, and the amount to add in **Amount**. The new lock merges automatically into the existing lock.
+To add CC to an existing lock, send another create request. Use the [Create a Lock](#create-a-lock) template with the same `lock-kind`, `lock-subject`, and controller keys as the existing lock, and the amount to add in **Amount**. The new lock merges automatically into the existing lock.
 
 For example, a second request for 15,000 CC with this memo results in one lock of 30,000:
 
@@ -338,7 +338,7 @@ cip-127/memo:request=withdraw-vested-funds&vested-until-time=<time>&lock-kind=<l
 The easiest way to build this memo is to start from the vesting lock's **Description**:
 
 1. Click the vesting lock's row on the **Offers** page and copy its **Description**.
-2. Delete `&lock-vesting-info=` and its quoted value.
+2. Delete `&lock-vesting-info=` and its quoted value. If the lock has `vesting-controllers`, also add `target-lock-owner`. See [Act on a Lock with Custom Controllers](#act-on-a-lock-with-custom-controllers).
 3. Directly after `cip-127/memo:`, insert `request=withdraw-vested-funds&vested-until-time=<time>&`, with your withdrawal time in place of `<time>`.
 
 **Example: SV lock.** Take the 10,000 CC vesting lock from [Unlock a Lock](#unlock-a-lock), whose **Description** is:
@@ -554,7 +554,11 @@ Set them when you create a lock, with these optional memo keys:
 
 The value is a JSON list of controller sets, and each set is a list of full party IDs. An action goes through once every party in one set approves it. For example, `[["A","B"]]` requires both A and B, and `[["A"],["B"]]` requires either one.
 
-When a key is set, only the parties in its sets can perform that action, and the lock owner can act only if it is in one of the sets. A key that is not set leaves the action to the lock owner. An unlock keeps the `vesting-controllers` of the lock on the vesting lock it creates.
+When a key is set, only the parties in its sets can approve that action. The lock owner can approve an unlock or withdrawal only if it is in one of the sets. A lock transfer always needs the lock owner and the new owner as well, and a substitution needs the proposer. See [Proposals](#proposals). A key that is not set leaves the action to the lock owner.
+
+Check the key names carefully. A misspelled key is ignored, and the lock is created without those controllers.
+
+To change or remove the controllers of a lock, the lock owner substitutes its own lock with `new-*` keys that set the new controllers. This needs no extra CC, but the current controllers of the lock must approve it. See [Set Controllers for a New Owner](#set-controllers-for-a-new-owner). An unlock keeps the `vesting-controllers` of the lock on the vesting lock it creates.
 
 **Example.** `example-custodian::1220…7346` creates a 15,000 CC SV lock that it can unlock only together with `example-staking-app::1220…2319`. It enters `15000` in **Amount** and this **Description**:
 
@@ -599,9 +603,11 @@ A proposal goes through once all parties in one controller set accept it. The se
 
 Any controller other than the sender can reject the proposal. It is rejected once every controller set has a rejection. Until then, the sender can withdraw it.
 
-Only the target owner of a substitution and the new owner of a lock transfer can accept or reject through Token Standard V1. All other controllers need a wallet that supports Token Standard V2.
+Through Token Standard V1, only the new owner of a lock transfer can accept or reject, and the target owner of a substitution if it is a controller. All other controllers need a wallet that supports Token Standard V2.
 
-An unlock proposal expires at its vesting start time. All other proposals expire after 90 days, or at the end of the vesting period for a vesting lock if that is earlier. SVs run automation that archives expired proposals.
+The proposal's **Description** does not show the vesting start time of an unlock or the `vested-until-time` of a withdrawal. Tell the other controllers the time you used.
+
+An unlock proposal expires at its vesting start time. A substitution or lock transfer of a vesting lock expires after 90 days, or at the end of the vesting period if that is earlier. All other proposals expire after 90 days. SVs run automation that archives expired proposals.
 
 ### Set Controllers for a New Owner
 
@@ -613,7 +619,7 @@ An unlock proposal expires at its vesting start time. All other proposals expire
 | `new-substitution-controllers` | The `substitution-controllers` of the new lock |
 | `new-vesting-controllers` | The `vesting-controllers` of the new lock |
 
-When the source or target lock is a vesting lock, only `new-vesting-controllers` is allowed.
+When the source or target lock is a vesting lock, only `new-vesting-controllers` applies. The other two keys are ignored.
 
 ## FA Locks and Provisional FA Locks
 
