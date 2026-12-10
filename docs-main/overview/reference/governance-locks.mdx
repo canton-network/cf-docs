@@ -569,7 +569,7 @@ The controllers are part of how a memo identifies a lock. A memo that acts on a 
 
 If the lock has custom controllers for the action, the memo must also include `target-lock-owner` with the party ID of the lock owner, even when the lock owner sends the request.
 
-If the sender alone does not complete a controller set, the request creates a proposal. The other parties in the set accept it on their **Offers** page.
+If the sender alone does not complete a controller set, the request creates a [proposal](#proposals) for the other parties in the set to accept.
 
 **Example.** To start unlocking the lock above, the custodian enters `0` in **Amount** and this **Description**:
 
@@ -578,6 +578,25 @@ cip-127/memo:request=unlock-and-start-vesting&unlock-amount=15000&vesting-start-
 ```
 
 The unlock happens once the staking app accepts the proposal. With `unlock-controllers`, `vesting-start-time` can be up to 90 days in the future, so the other controllers have time to accept. The proposal expires at that time.
+
+### Proposals
+
+A proposal is a pending transfer offer from the sender. Its **Description** starts with `cip-127/memo:request=` and the proposal request, followed by the lock keys.
+
+| Request | Proposal request | Amount |
+|---|---|---|
+| `unlock-and-start-vesting` | `accept-to-unlock-lock` | The unlock amount |
+| `withdraw-vested-funds` | `accept-to-withdraw-vested-funds` | `0` |
+| `substitute-lock` | `accept-to-substitute-lock` | The substituted amount |
+| `transfer-lock` | `accept-to-transfer-lock` | The transferred amount |
+
+A proposal goes through once all parties in one controller set accept it. The sender's acceptance counts from the start. For a substitution, each set also includes the proposer. For a lock transfer, each set also includes the current and the new owner.
+
+Any controller other than the sender can reject the proposal. It is rejected once every controller set has a rejection. Until then, the sender can withdraw it.
+
+Only the target owner of a substitution and the new owner of a lock transfer can accept or reject through Token Standard V1. All other controllers need a wallet that supports Token Standard V2.
+
+An unlock proposal expires at its vesting start time. All other proposals expire after 90 days. SVs run automation that archives expired proposals.
 
 ### Set Controllers for a New Owner
 
