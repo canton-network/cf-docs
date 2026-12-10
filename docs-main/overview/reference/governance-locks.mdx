@@ -98,7 +98,7 @@ In the Splice Portfolio app:
 | Propose a lock transfer | Lock owner | `0` | [Propose a Lock Transfer](#propose-a-lock-transfer) |
 | Unlock a provisional FA lock | Lock owner | `0` | [FA Locks and Provisional FA Locks](#fa-locks-and-provisional-fa-locks) |
 
-For a lock with custom controllers, a controller sends the request instead of the lock owner. See [Custom Controllers](#custom-controllers).
+For a lock with custom controllers, a controller sends unlock and withdrawal requests instead of the lock owner. See [Custom Controllers](#custom-controllers).
 
 Accepting, rejecting, or withdrawing a [proposal](#proposals) does not use the Transfer form. Click the proposal on the **Offers** page instead.
 
@@ -601,7 +601,7 @@ Any controller other than the sender can reject the proposal. It is rejected onc
 
 Only the target owner of a substitution and the new owner of a lock transfer can accept or reject through Token Standard V1. All other controllers need a wallet that supports Token Standard V2.
 
-An unlock proposal expires at its vesting start time. All other proposals expire after 90 days. SVs run automation that archives expired proposals.
+An unlock proposal expires at its vesting start time. All other proposals expire after 90 days, or at the end of the vesting period for a vesting lock if that is earlier. SVs run automation that archives expired proposals.
 
 ### Set Controllers for a New Owner
 
@@ -684,6 +684,16 @@ To compute the locked amounts:
 Custom controllers are in `specification.controllers` for locked locks and `specification.vestingControllers` for vesting locks. They do not change the sums.
 
 Provisional FA locks form their own groups, separate from FA locks with the same provider. See [How Locked Funds Are Aggregated](#how-locked-funds-are-aggregated).
+
+## Differences from CIP-0127
+
+This implementation differs from [CIP-0127](https://github.com/canton-foundation/cips/blob/main/cip-0127/cip-0127.md) in these ways:
+
+- **Custom controllers in compatibility mode.** CIP-0127 limits compatibility mode to owner-controlled locks. Here, custom controllers work through the same memos.
+- **Unlock and withdrawal times.** CIP-0127 lets each controller give its own vesting start time or withdrawal time, and combines them. Here, the sender sets the time in the request, and the other controllers accept that time.
+- **Vesting start time limit.** CIP-0127 limits the vesting start time to 24 hours ahead. With `unlock-controllers`, it can be up to 90 days ahead, so the other controllers have time to accept.
+- **Controllers of a transferred lock.** CIP-0127 lets the new owner set the controllers of the new lock when it accepts the transfer. Here, the current owner sets them in the `transfer-lock` memo.
+- **FA lock thresholds.** CIP-0127 uses one network-wide threshold with per-app overrides. Here, the threshold depends on the kind of featured app: 5M CC for basic apps and asset movers, and 25M CC for featured assets. SVs can change these values by vote.
 
 ## Further Reading
 
