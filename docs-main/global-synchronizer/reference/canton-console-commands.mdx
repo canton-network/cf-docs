@@ -3,7 +3,7 @@ title: "Canton Console Commands"
 description: "Canton admin console command reference: participant, mediator, sequencer, and topology commands."
 ---
 
-{/* GENERATED_FROM source="canton-open-source-3.8.0.tar.gz" ref="v3.8.0" digest="sha256:31905988ae3d3470ee0412ee912a03a78c72236737f925d08c401cc342e040c7" template_source="digital-asset/canton:docs-open/src/main/resources/console.rst.template" template_commit="3694e3fb1cbb003008975ad4084381003e6e1af9" template_blob="3126accb7ff4175295a594648f25683f29b5e65c" raw_command_count="716" rendered_command_count="667" */}
+{/* GENERATED_FROM source="canton-open-source-3.8.1.tar.gz" ref="v3.8.1" digest="sha256:11a50e38e322a9a8302ff489716e0a96dc9308a07e9584e69217cd92a8e1ca89" template_source="digital-asset/canton:docs-open/src/main/resources/console.rst.template" template_commit="3694e3fb1cbb003008975ad4084381003e6e1af9" template_blob="3126accb7ff4175295a594648f25683f29b5e65c" raw_command_count="718" rendered_command_count="669" */}
 
 <div id="canton_console_reference">
 
@@ -911,6 +911,58 @@ Parameters:
 **Returns:** `Seq[com.digitalasset.canton.participant.pruning.CommitmentInspectContract]`
 
 
+<div id="commitments.lookup_acs_commitment_states" />
+
+### `commitments.lookup_acs_commitment_states`
+
+List the participant's commitment states for a given counterparticipant and a given time range.
+
+Retrieves the participant's commitment states for the specified:
+
+- synchronizer
+- validity
+- counterparticipant
+
+The size of the response can be limited by the limit parameter.
+
+**Arguments**
+
+- `synchronizerId`: `com.digitalasset.canton.topology.SynchronizerId`
+- `timeRange`: `com.digitalasset.canton.admin.api.client.commands.ParticipantAdminCommands.Inspection.TimeRange`
+- `counterparticipantId`: `com.digitalasset.canton.topology.ParticipantId`
+- `limit`: `com.digitalasset.canton.config.RequireTypes.PositiveInt`
+
+**Returns:** `Seq[com.digitalasset.canton.participant.protocol.messages.AcsCommitmentState]`
+
+
+<div id="commitments.lookup_computed_acs_digests" />
+
+### `commitments.lookup_computed_acs_digests`
+
+List participant's digest hashes computed for a given counterparticipant and a given validity.
+
+Retrieves the digest hashes computed by the participant for the specified:
+
+- synchronizer
+- validity (time range)
+- counterparticipant
+
+Returns an error if there are no offsets within the specified validity.
+
+Optional filtering through the parameters:
+
+- `includeIntermediateDigests`: when true, the results include also digests for non-tick checkpoints (example: PartyHostingChange). Otherwise (default), the results only contain digests for tick checkpoints (reconciliation and affirmation)
+
+**Arguments**
+
+- `synchronizerId`: `com.digitalasset.canton.topology.SynchronizerId`
+- `validity`: `com.digitalasset.canton.admin.api.client.commands.ParticipantAdminCommands.Inspection.TimeRange`
+- `counterparticipantId`: `com.digitalasset.canton.topology.ParticipantId`
+- `includeIntermediateDigests`: `Boolean`
+
+**Returns:** `Seq[com.digitalasset.canton.participant.protocol.messages.ComputedAcsDigest]`
+
+
 <div id="commitments.lookup_received_acs_commitments" />
 
 ### `commitments.lookup_received_acs_commitments`
@@ -1235,7 +1287,9 @@ List DARs installed on this participant Parameters:
 
 Remove a DAR from the participant.
 
-Can be used to remove a DAR from the participant, if the following conditions are satisfied: 1. The main package of the DAR must be unused -- there should be no active contract from this package
+WARNING: DAR removal is experimental and not supported in production. Removing a DAR containing packages still in use can block transaction processing or disrupt Ledger API event rendering. Removal can also leave in-memory caches out of sync with the package store. Only remove a DAR if you are certain its packages are no longer needed and restart the participant afterward.
+
+Remove a DAR from the participant if the following conditions are satisfied: 1. The main package of the DAR must be unused -- there should be no active contract from this package
 
 2. All package dependencies of the DAR should either be unused or contained in another of the participant node's uploaded DARs. Canton uses this restriction to ensure that the package dependencies of the DAR don't become "stranded" if they're in use.
 
@@ -5650,6 +5704,8 @@ Parameters:
 ### `packages.remove`
 
 Remove the package from Canton's package store.
+
+WARNING: Package removal is experimental and not supported in production. Removing a package still in use can block transaction processing or disrupt Ledger API event rendering. Removal can also leave in-memory caches out of sync with the package store. Only remove a package if you are certain it is no longer needed and restart the participant afterward.
 
 The standard operation of this command checks that a package is unused and unvetted, and if so removes the package. The force flag can be used to disable the checks, but do not use the force flag unless you are certain you know what you are doing.
 
@@ -10320,7 +10376,7 @@ Set includeOnboardingMembers to true to also return members that traffic was pur
 
 Return the traffic state of the given members at a specific timestamp.
 
-Use this command to get the traffic state of specified members at a given timestamp. Set includeOnboardingMembers to true to also return members that traffic was purchased for before they joined the synchronizer.
+Use this command to get the traffic state of specified members at a given timestamp. An empty member list returns all members (except sequencers) registered at the timestamp, including disabled ones. Members that left the topology are returned as they were when they last consumed traffic (with full base traffic if they never did). A consumption at the timestamp is included, whereas a top-up sequenced at the timestamp only takes effect right after it. Fails if the sequencer has not sequenced up to the timestamp yet, if the timestamp is at or below the pruning or onboarding point, or before the upgrade time on the successor of a long-term synchronizer upgrade. Set includeOnboardingMembers to true to also return members that traffic was purchased for before they joined the synchronizer.
 
 **Arguments**
 
