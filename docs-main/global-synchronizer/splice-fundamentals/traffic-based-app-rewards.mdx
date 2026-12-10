@@ -41,11 +41,11 @@ activity recording.
 
 ## Comparison with Featured App Activity Markers
 
-| Aspect | Activity Markers (pre CIP-0104) | Traffic-Based (CIP-0104) |
+| Aspect | Activity markers (current) | Traffic-based (CIP-0104) |
 |--------|--------------------------------|--------------------------|
 | Reward trigger | `Splice.Amulet.FeaturedAppActivityMarker` created in same transaction | Traffic cost measured by sequencer |
 | Reward contract | `Splice.Amulet.AppRewardCoupon` | `Splice.Amulet.RewardCouponV2` |
-| Timing | Immediate (same transaction) | Computed after round closes |
+| Timing | Marker created in the app's transaction; SV automation converts it into a coupon during the round | Computed after the round closes |
 | Computation | On-ledger per transaction | Off-ledger per round, batched |
 | Expiry | Round-based | Time-based (default 36 hours, configured via `rewardCouponTimeToLive`) |
 | Scalability | One contract per transaction | One contract per party per round |
@@ -97,28 +97,6 @@ for a specific party and round. They differ from
    against the Ledger API, or indirectly via custom Daml code deployed to
    the validator node.
 
-## How It Works
-
-The reward computation is split across two components on each SV node:
-
-1. The **Scan app** ingests traffic summaries from the sequencer alongside
-   mediator verdicts, and computes app and asset activity records for each
-   transaction (see [Activity records](#activity-records) below). When a round
-   closes, the Scan app aggregates the activity records into per-party reward
-   totals, applies the minting allowance threshold defined in `RewardConfig`,
-   and builds a Merkle tree commitment of this round's app reward minting
-   allowances.
-
-2. The **SV app** drives the on-ledger creation of
-   `Splice.Amulet.RewardCouponV2` contracts based on the data computed by
-   Scan. The `CalculateRewardsTrigger` reads the Merkle tree root hash from
-   Scan and confirms it on-ledger via the action-requiring-confirmation
-   workflow. Once a supermajority of SVs agree on the root hash, a
-   `Splice.Amulet.RewardAccountingV2.ProcessRewardsV2` contract is created.
-   The `ProcessRewardsTrigger` then expands the tree by reading batches from
-   Scan, creating `Splice.Amulet.RewardCouponV2` contracts for each eligible
-   party at the leaf nodes.
-
 ## Activity records
 
 Activity is measured in bytes of traffic. Each confirmed transaction is attributed
@@ -130,7 +108,7 @@ to the earliest round that is open when it is sequenced, and recorded in one of 
   of the envelopes each of them confirms.
 - **Transaction submitted by a featured app** (the app's party or one of its operations parties
   submits it, and the app confirms it): its total traffic cost is recorded as app activity of that app.
-  If the app is a *featured asset mover*, an extra `extraFeaturedAssetActivityWeight` times the traffic cost
+  If the app is a *featured asset-moving app*, an extra `extraFeaturedAssetActivityWeight` times the traffic cost
   is recorded as *asset activity* of the featured assets that confirm parts of the transaction,
   split in proportion to the traffic of the envelopes each confirms:
   - no asset receives more than `maxExtraFeaturedAssetActivityWeightPerAsset` times the traffic cost;
@@ -140,7 +118,7 @@ to the earliest round that is open when it is sequenced, and recorded in one of 
   - Canton Coin counts as a featured asset, confirmed by the DSO party, with weight `dsoAppActivityWeight`;
     its asset activity is credited to the submitting app.
 
-The app category (basic featured app, featured asset mover, featured asset), the operations parties and
+The app category (basic featured app, featured asset-moving app, featured asset), the operations parties and
 the `activityWeight` are metadata on the `FeaturedAppRight`, managed by SV vote. `activityWeight` only
 affects asset activity; app activity is not weighted.
 
@@ -153,7 +131,7 @@ App activity is rewarded first; what remains of the application tranche rewards 
 ```
 traffic_price_CC_per_MB = trafficPrice / amuletPrice
 
-round_allowance_CC = amulet_to_issue_in_round * (1 - developmentFundPercentage) * appRewardPercentage
+round_allowance_CC = amulet_to_issue_in_round * (1 - optDevelopmentFundPercentage) * appRewardPercentage
 
 total_app_burn_CC   = (total_app_activity   / 1,000,000) * traffic_price_CC_per_MB
 total_asset_burn_CC = (total_asset_activity / 1,000,000) * traffic_price_CC_per_MB
@@ -173,7 +151,7 @@ party_allowance = if party_allowance0 >= appRewardCouponThreshold / amuletPrice
 ```
 
 - `amulet_to_issue_in_round` is `amuletToIssuePerYear` divided by the number of rounds per year.
-  `developmentFundPercentage`, `appRewardPercentage` and `featuredAppRewardCap` come from the round's `IssuanceConfig`
+  `optDevelopmentFundPercentage`, `appRewardPercentage` and `featuredAppRewardCap` come from the round's `IssuanceConfig`
   (see [Issuance Parameters](/overview/reference/tokenomics-of-gsync#issuance-parameters)).
 - `trafficPrice` and `amuletPrice` are the extra traffic price (USD/MB) and the CC price (USD/CC) snapshotted on the round's `OpenMiningRound`.
 - `total_app_activity` and `total_asset_activity` are the sums of all parties' [activity records](#activity-records) for the round, in bytes;
@@ -182,11 +160,33 @@ party_allowance = if party_allowance0 >= appRewardCouponThreshold / amuletPrice
   A party whose allowance falls below the threshold gets no coupon for that round; its reward is not minted at all:
   it is neither carried forward nor added to the unminted pool.
 
+## How It Works
+
+The reward computation is split across two components on each SV node:
+
+1. The **Scan app** ingests traffic summaries from the sequencer alongside
+   mediator verdicts, and computes app and asset activity records for each
+   transaction (see [Activity records](#activity-records)). When a round
+   closes, the Scan app aggregates the activity records into per-party reward
+   totals, applies the minting allowance threshold defined in `RewardConfig`,
+   and builds a Merkle tree commitment of this round's app reward minting
+   allowances.
+
+2. The **SV app** drives the on-ledger creation of
+   `Splice.Amulet.RewardCouponV2` contracts based on the data computed by
+   Scan. The `CalculateRewardsTrigger` reads the Merkle tree root hash from
+   Scan and confirms it on-ledger via the action-requiring-confirmation
+   workflow. Once a supermajority of SVs agree on the root hash, a
+   `Splice.Amulet.RewardAccountingV2.ProcessRewardsV2` contract is created.
+   The `ProcessRewardsTrigger` then expands the tree by reading batches from
+   Scan, creating `Splice.Amulet.RewardCouponV2` contracts for each eligible
+   party at the leaf nodes.
+
 ## Activation
 
 Traffic-based app rewards are controlled by the `rewardConfig` field in the
 network's `AmuletConfig`. SVs enable the feature by voting to set
-`rewardConfigMintingVersion` to `RewardVersion_TrafficBasedAppRewards`. A
+`mintingVersion` (`rewardConfigMintingVersion` in the SV UI) to `RewardVersion_TrafficBasedAppRewards`. A
 dry-run mode is also available for verification before switching. See
 [SV Operations](/global-synchronizer/deployment/sv-operations#enabling-traffic-based-app-rewards)
 for the governance procedure.
@@ -204,7 +204,7 @@ votes.
 | `batchSize` | `Int` | Batch size for building the Merkle tree over minting allowances. | 100 |
 | `rewardCouponTimeToLive` | `RelTime` | TTL for `RewardCouponV2` coupons. Supports batching of collection across 12 hours with a 24-hour prepare-submission delay. | 36 hours |
 | `appRewardCouponThreshold` | `Decimal` | Minimum reward amount in USD below which no coupon is created for a party in a given round. Not enforced in Daml; applied when building the Merkle tree. | 0.5 USD |
-| `extraFeaturedAssetActivityWeight` | `Optional Decimal` | Share of a featured asset mover's traffic cost that is recorded as extra asset activity. | 0.2 |
+| `extraFeaturedAssetActivityWeight` | `Optional Decimal` | Share of a featured asset-moving app's traffic cost that is recorded as extra asset activity. | 0.2 |
 | `maxExtraFeaturedAssetActivityWeightPerAsset` | `Optional Decimal` | Maximum share of a transaction's traffic cost recorded as asset activity for a single asset. | 0.1 |
 | `dsoAppActivityWeight` | `Optional Decimal` | Weight of Canton Coin's asset activity, which is credited to the submitting app. | 0.1 |
 
