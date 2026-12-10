@@ -102,8 +102,20 @@ export const ClockIcon = () => (
   </svg>
 )
 
+export const DetailRow = ({ label, children }) => (
+  <div className="flex justify-between gap-3 items-start py-1">
+    <span className="text-[10px] text-gray-500 uppercase tracking-wide shrink-0">{label}</span>
+    <span className="min-w-0 text-xs text-gray-300 text-right break-all">{children}</span>
+  </div>
+)
+
 export const NetworkCard = ({ network, data }) => {
   const [advancedOpen, setAdvancedOpen] = React.useState(false)
+  const advanced = data.advanced || {}
+  const lsu = advanced.lsu || {}
+  const nextLsu = lsu.next
+  const latestLsu = lsu.latest
+  const calendarUrl = advanced.calendarUrl || 'https://sv-cal.canton.foundation/'
   const versionItems = [
     { key: 'splice', label: 'Splice' },
     { key: 'canton', label: 'Canton' },
@@ -156,6 +168,16 @@ export const NetworkCard = ({ network, data }) => {
           <span>Next Network Reset: {data.resetDate}</span>
         </div>
       )}
+      {nextLsu?.date && (
+        <a
+          href="/shared/sv-operations-schedule"
+          className="px-3 py-2 flex items-center gap-2 text-xs font-medium border-t border-gray-800 no-underline hover:opacity-90"
+          style={{ background: `linear-gradient(135deg, ${data.color}20 0%, ${data.color}10 100%)`, color: data.color }}
+        >
+          <ClockIcon />
+          <span>Next LSU: {nextLsu.date}</span>
+        </a>
+      )}
       <button
         onClick={() => setAdvancedOpen(!advancedOpen)}
         className="w-full px-3 py-2 flex items-center justify-between text-xs text-gray-500 hover:text-gray-400 hover:bg-gray-800/30 border-t border-gray-800 transition-colors"
@@ -165,10 +187,38 @@ export const NetworkCard = ({ network, data }) => {
       </button>
       {advancedOpen && (
         <div className="px-3 py-3 bg-gray-950 border-t border-gray-800 space-y-3">
+          <div className="space-y-1">
+            {advanced.serialId != null && (
+              <DetailRow label="Serial">{advanced.serialId}</DetailRow>
+            )}
+            {advanced.migrationId != null && (
+              <DetailRow label="Migration ID">{advanced.migrationId}</DetailRow>
+            )}
+            {advanced.protocolVersion != null && (
+              <DetailRow label="Protocol">{advanced.protocolVersion}</DetailRow>
+            )}
+            {advanced.synchronizerId && (
+              <DetailRow label="Synchronizer ID">
+                <span className="font-mono">{advanced.synchronizerId}</span>
+              </DetailRow>
+            )}
+            {latestLsu?.date && (
+              <DetailRow label="Latest LSU">
+                {latestLsu.date}
+                {latestLsu.title ? ` — ${latestLsu.title}` : ''}
+              </DetailRow>
+            )}
+            {nextLsu?.date && (
+              <DetailRow label="Next LSU">
+                {nextLsu.date}
+                {nextLsu.description ? ` — ${nextLsu.description}` : nextLsu.title ? ` — ${nextLsu.title}` : ''}
+              </DetailRow>
+            )}
+          </div>
           <div>
             <div className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Release Notes</div>
             <a
-              href={data.advanced.releaseUrl}
+              href={advanced.releaseUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors"
@@ -176,6 +226,26 @@ export const NetworkCard = ({ network, data }) => {
               <ExternalLinkIcon />
               Splice v{data.versions.splice} Release Notes
             </a>
+          </div>
+          <div>
+            <div className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">Operations</div>
+            <div className="flex flex-col gap-1">
+              <a
+                href="/shared/sv-operations-schedule"
+                className="inline-flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors"
+              >
+                SV Operations Schedule
+              </a>
+              <a
+                href={calendarUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors"
+              >
+                <ExternalLinkIcon />
+                SV calendar
+              </a>
+            </div>
           </div>
         </div>
       )}
