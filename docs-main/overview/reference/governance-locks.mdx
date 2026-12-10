@@ -46,9 +46,7 @@ The amount that counts toward a locking requirement is the sum of all locks with
 
 ## How Wallets Process and Display Governance Locks
 
-The initial phases of SV and FA locking rely on Token Standard V1 two-step transfers. Later stages will allow automated locking, substitution and other advanced actions via third-party lock providers, using custom controllers.
-
-Until those custom controls are available, all Featured Application providers and Super Validator rights owners must use the ***compatibility mode*** defined in CIP-0127. In compatibility mode:
+SV and FA locking rely on Token Standard V1 two-step transfers. All Featured Application providers and Super Validator rights owners use the ***compatibility mode*** defined in CIP-0127. In compatibility mode:
 
 - Each lock request is a two-step transfer to a master onchain lock manager address:
 
@@ -65,7 +63,6 @@ Until those custom controls are available, all Featured Application providers an
 
 Compatibility mode has these limitations:
 
-- It manages only owner-controlled locks. CIP-0127 also specifies locks with custom controllers for unlock, substitution, and withdrawal, for example for staking apps. These need a wallet or app with a full-feature integration.
 - It does not support minting SV rewards directly into a lock.
 - Locks are recorded as long-lived transfer offers, so they should appear as **in-flight** or **pending** in wallet UIs.
 
@@ -109,7 +106,7 @@ Every memo follows the same rules:
 1. Start with the prefix `cip-127/memo:`.
 2. Add `key=value` pairs, joined by `&`. Do not put `&` directly after the prefix.
 3. Include the keys in the order the template for your action lists them.
-4. Use no spaces, quotes, or line breaks anywhere in the memo.
+4. Use no spaces or line breaks anywhere in the memo. Only [controller](#custom-controllers) values contain quotes.
 
 Values use these formats:
 
@@ -121,6 +118,7 @@ Values use these formats:
 | Amount in a memo key | A plain number of CC, without commas, spaces, or units | `10000` |
 | Time | ISO 8601 in UTC, ending in `Z` | `2026-10-24T00:00:00Z` |
 | Vesting duration and end time | An integer number of microseconds, copied from the lock's **Description** | `31557600000000` |
+| Controllers | A JSON list of controller sets, each a list of full party IDs. See [Custom Controllers](#custom-controllers). | `[["example-custodian::12200cc0…7346"]]` |
 
 Some actions act on an existing lock, and their memo identifies that lock by its kind, subject, and status. For these actions, open the lock's row on the **Offers** page and copy the values from its **Description**.
 
@@ -335,7 +333,7 @@ cip-127/memo:request=withdraw-vested-funds&vested-until-time=<time>&lock-kind=<l
 The easiest way to build this memo is to start from the vesting lock's **Description**:
 
 1. Click the vesting lock's row on the **Offers** page and copy its **Description**.
-2. Delete `&lock-vesting-info=` and everything after it.
+2. Delete `&lock-vesting-info=` and its quoted value.
 3. Directly after `cip-127/memo:`, insert `request=withdraw-vested-funds&vested-until-time=<time>&`, with your withdrawal time in place of `<time>`.
 
 **Example: SV lock.** Take the 10,000 CC vesting lock from [Unlock a Lock](#unlock-a-lock), whose **Description** is:
@@ -536,6 +534,62 @@ The new owner has an owner-controlled lock of 10,000 with the same kind and subj
 Until the new owner accepts, the current owner can withdraw the proposal. The current owner clicks the proposal on the **Offers** page and clicks **Withdraw**. The lock does not change.
 
 ![Transfer Offer dialog of the current owner with Withdraw](/images/governance-locks/transfer-owner-dialog.png)
+
+## Custom Controllers
+
+By default, the lock owner alone controls a lock. Custom controllers set which parties must approve an action instead. Use them, for example, to require a staking app's approval before an unlock.
+
+Set them when you create a lock, with these optional memo keys:
+
+| Key | Controls |
+|---|---|
+| `unlock-controllers` | Unlocks |
+| `substitution-controllers` | Substitutions and lock transfers of the locked lock |
+| `vesting-controllers` | Withdrawals, substitutions, and lock transfers of the vesting lock that an unlock creates |
+
+The value is a JSON list of controller sets, and each set is a list of full party IDs. An action goes through once every party in one set approves it. For example, `[["A","B"]]` requires both A and B, and `[["A"],["B"]]` requires either one.
+
+When a key is set, only the parties in its sets can perform that action, and the lock owner can act only if it is in one of the sets. A key that is not set leaves the action to the lock owner. An unlock keeps the `vesting-controllers` of the lock on the vesting lock it creates.
+
+**Example.** `example-custodian::1220…7346` creates a 15,000 CC SV lock that it can unlock only together with `example-staking-app::1220…2319`. It enters `15000` in **Amount** and this **Description**:
+
+```
+cip-127/memo:request=create-lock&lock-kind=sv-lock&lock-subject=Example-SV-1&unlock-controllers=[["example-custodian::12200cc0ace45dd89c627d67669391ce0cf519dffff1aeedd643a56b2fe822f37346","example-staking-app::12203db8eecdf68ec3a48f7e9ae82b2becda19b3559df14c1e18fdcb24c31a8c2319"]]
+```
+
+The **Description** of the new lock lists the controllers after `lock-status`:
+
+```
+cip-127/memo:lock-kind=sv-lock&lock-subject=Example-SV-1&lock-status=locked&unlock-controllers=[["example-custodian::12200cc0ace45dd89c627d67669391ce0cf519dffff1aeedd643a56b2fe822f37346","example-staking-app::12203db8eecdf68ec3a48f7e9ae82b2becda19b3559df14c1e18fdcb24c31a8c2319"]]
+```
+
+### Act on a Lock with Custom Controllers
+
+The controllers are part of how a memo identifies a lock. A memo that acts on a lock with custom controllers must include its controller keys, copied from the lock's **Description**, after the other lock keys.
+
+If the lock has custom controllers for the action, the memo must also include `target-lock-owner` with the party ID of the lock owner, even when the lock owner sends the request.
+
+If the sender alone does not complete a controller set, the request creates a proposal. The other parties in the set accept it on their **Offers** page.
+
+**Example.** To start unlocking the lock above, the custodian enters `0` in **Amount** and this **Description**:
+
+```
+cip-127/memo:request=unlock-and-start-vesting&unlock-amount=15000&vesting-start-time=2026-10-24T00:00:00Z&target-lock-owner=example-custodian::12200cc0ace45dd89c627d67669391ce0cf519dffff1aeedd643a56b2fe822f37346&lock-kind=sv-lock&lock-subject=Example-SV-1&unlock-controllers=[["example-custodian::12200cc0ace45dd89c627d67669391ce0cf519dffff1aeedd643a56b2fe822f37346","example-staking-app::12203db8eecdf68ec3a48f7e9ae82b2becda19b3559df14c1e18fdcb24c31a8c2319"]]
+```
+
+The unlock happens once the staking app accepts the proposal. With `unlock-controllers`, `vesting-start-time` can be up to 90 days in the future, so the other controllers have time to accept. The proposal expires at that time.
+
+### Set Controllers for a New Owner
+
+`transfer-lock` and `substitute-lock` create a lock for a new owner. That lock is owner-controlled unless the memo sets its controllers with these keys:
+
+| Key | Sets |
+|---|---|
+| `new-unlock-controllers` | The `unlock-controllers` of the new lock |
+| `new-substitution-controllers` | The `substitution-controllers` of the new lock |
+| `new-vesting-controllers` | The `vesting-controllers` of the new lock |
+
+When the source or target lock is a vesting lock, only `new-vesting-controllers` is allowed.
 
 ## FA Locks and Provisional FA Locks
 
