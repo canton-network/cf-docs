@@ -57,30 +57,30 @@ The actual traffic drawn from a validator's balance for a given message depends 
 The issuance curve determines how much CC can be minted in each round. Each round's issuance is split as follows:
 
 1. **Development fund** -- 5% of each round's issuance is set aside for the development fund under [CIP-0082](https://github.com/canton-foundation/cips/blob/main/cip-0082/cip-0082.md).
-2. **Reward tranches** -- the rest, the round's *reward issuance*, is split by fixed percentages into a validator tranche, an application tranche, and a Super Validator tranche.
+2. **Reward tranches** -- the rest, the round's **reward issuance**, is split by fixed percentages into a **validator tranche**, an **application tranche**, and a **Super Validator tranche**.
 3. **Minting within a tranche** -- validators and application providers mint from their tranche in proportion to their recorded [activity](#activity-recording), up to a cap per unit of activity. Super Validators mint their tranche in proportion to their weights.
-4. **Unminted rewards** -- whatever is not minted from a tranche goes to a pool of unminted rewards (`UnclaimedReward` contracts): because the recorded activity does not reach the tranche under the caps, or because rewards are not claimed in time.
+4. **Unminted rewards** -- whatever is not minted from a tranche goes to the **unminted pool** (`UnclaimedReward` contracts): either because there is too little recorded activity to earn the whole tranche at the capped rate (the caps limit the CC minted per unit of activity, which then leaves some rewards unearned), or because rewards are not claimed in time.
 
-The Super Validator tranche is fixed: it does not grow when validators or application providers mint less than their tranches. No party receives unminted rewards automatically: Super Validators decide by on-ledger governance votes to mint amounts from the pool to a beneficiary ([CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md)). The white paper calls the tranches "pools".
+The Super Validator tranche is fixed: it does not grow when validators or application providers mint less than their tranches. No party receives unminted rewards automatically: Super Validators decide by on-ledger governance votes to burn unminted rewards ([CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md), from Splice 0.11.0), or to approve minting amounts from the pool to a beneficiary, who then mints them ([CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md)). The white paper calls the tranches "pools".
 
 ### Issuance Parameters
 
 The `AmuletRules` contract holds the issuance curve: a schedule of `IssuanceConfig` values that change with the time elapsed since network launch. Each `OpenMiningRound` snapshots the `IssuanceConfig` in effect for it. Its key fields are:
 
 - `amuletToIssuePerYear` -- the annual ceiling on new CC issuance. Per-round issuance is derived by dividing this number by the number of rounds per year (rounds start every 10 minutes by default, so roughly 52,560 rounds per year).
-- `optDevelopmentFundPercentage` -- the fraction of per-round issuance set aside for the development fund (default 5%). The rest is the round's reward issuance.
+- `optDevelopmentFundPercentage` -- the fraction of per-round issuance set aside for the development fund (default 5%). The rest is the round's **reward issuance**.
 - `validatorRewardPercentage` -- the fraction of the reward issuance allocated to the validator tranche.
 - `appRewardPercentage` -- the fraction of the reward issuance allocated to the application tranche.
 
-The Super Validator tranche is the remaining `1 - validatorRewardPercentage - appRewardPercentage` of the reward issuance.
+The Super Validator tranche is the remaining `1 - validatorRewardPercentage - appRewardPercentage` of each round's reward issuance.
 
 ### Validator Tranche
 
-Validators earn rewards for the CC burned by the parties they host, which in practice means traffic purchases. They mint up to `validatorRewardCap` CC per CC burned, and the rest of the tranche goes to the unminted pool. The tranche can also fund liveness rewards for all active validators, up to `optValidatorFaucetCap` USD per validator per round, but that cap is set to $0.
+Validators earn rewards for the CC burned by the parties they host, which in practice means traffic purchases. Each validator mints up to `validatorRewardCap` CC per CC burned by the parties it hosts, and any unminted remainder of the tranche goes to the unminted pool. The tranche can also fund liveness rewards for all active validators, up to `optValidatorFaucetCap` USD per validator per round, but that cap is currently set to $0.
 
 ### Application Tranche
 
-Only featured applications earn app rewards. A featured app records activity by creating `FeaturedAppActivityMarker` contracts in its transactions for economically meaningful events, such as asset transfers; a CC transfer that the app features with its `FeaturedAppRight` creates one as well. Each marker counts as `featuredAppActivityMarkerAmount` USD of activity, times the marker's weight. Featured activity is rewarded at up to `featuredAppRewardCap` CC per CC of activity, which the Super Validators have set to 0.79 as part of [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#adjust-featured-app-reward-cap); the rest of the tranche goes to the unminted pool. An app becomes featured when the Super Validators grant its provider party a `FeaturedAppRight` by vote, after review by the Tokenomics Committee. See [App Rewards](/appdev/app-rewards#getting-featured) for how to apply, how to self-feature on DevNet, and how to record activity.
+Only featured applications earn app rewards. A featured app records activity by creating `FeaturedAppActivityMarker` contracts in its transactions for economically meaningful events, such as asset transfers; a CC transfer that the app features with its `FeaturedAppRight` creates one as well. Each marker counts as `featuredAppActivityMarkerAmount` USD of activity, times the marker's weight. Each featured app mints up to `featuredAppRewardCap` CC per CC of activity it records, which the Super Validators have currently set to 0.79 as part of [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#adjust-featured-app-reward-cap); any unminted remainder of the tranche goes to the unminted pool. An app becomes featured when the Super Validators grant its provider party a `FeaturedAppRight` by vote, after review by the Tokenomics Committee. See [App Rewards](/appdev/app-rewards#getting-featured) for how to apply, how to self-feature on DevNet, and how to record activity.
 
 ### Super Validator Tranche
 
@@ -156,16 +156,13 @@ The Canton Coin white paper describes the original design. The CIPs below have c
 
 Validator, Super Validator and development fund rewards are unchanged. See [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) for the computation in detail and how it is activated.
 
-#### Burning from the Unminted Pool
-
-[CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md) (approved 2026-04-23) lets Super Validators vote to burn an amount from the unminted pool, for example the rewards held in escrow for an SV whose weight is reduced. It is implemented for Splice 0.11.0.
-
 ### Past Changes
 
 Newest first:
 
 | Change | CIP | Splice release | What changed |
 | --- | --- | --- | --- |
+| Burning from the unminted pool | [CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md) | 0.11.0 | Super Validators can vote to burn unminted rewards, for example those held in escrow for an SV whose weight is reduced. |
 | Traffic purchase by token standard transfer | -- | [0.10.0](/global-synchronizer/release-notes/splice#0100) | Any CC holder can buy traffic with a CC transfer. |
 | Featured app reward cap 0.79 | [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#adjust-featured-app-reward-cap) | -- (governance vote) | `featuredAppRewardCap` set to 0.79 CC per CC of activity. |
 | Free confirmation responses | [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md), increment 1 | [0.5.11](/global-synchronizer/release-notes/splice#0511) | Validators pay for the transactions they submit, not for the ones they confirm. |
@@ -173,7 +170,7 @@ Newest first:
 | 24-hour submission delay | [CIP-0107](https://github.com/canton-foundation/cips/blob/main/cip-0107/cip-0107.md) | [0.5.16](/global-synchronizer/release-notes/splice#0516) | `ExternalPartyConfigState` snapshots let external parties sign end-user CC transactions up to 24 hours before submission. |
 | Development fund | [CIP-0082](https://github.com/canton-foundation/cips/blob/main/cip-0082/cip-0082.md) | [0.5.7](/global-synchronizer/release-notes/splice#057) | 5% of each round's issuance goes to the development fund before the reward tranches. |
 | Fee removal | [CIP-0078](https://github.com/canton-foundation/cips/blob/main/cip-0078/cip-0078.md) | [0.4.17](/global-synchronizer/release-notes/splice#0417) | No transfer or lock fees; the holding fee is only charged when a coin expires. Transfers no longer create validator rewards or unfeatured app rewards. |
-| Minting from the unminted pool | [CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md) | [0.4.4](/global-synchronizer/release-notes/splice#044) | Super Validators can vote to mint amounts from the unminted pool. |
+| Minting from the unminted pool | [CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md) | [0.4.4](/global-synchronizer/release-notes/splice#044) | Super Validators can vote to approve minting amounts from the unminted pool to a beneficiary. |
 
 ## Further Reading
 
