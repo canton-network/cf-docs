@@ -1,9 +1,11 @@
 ---
 title: "Tokenomics of the Global Synchronizer"
-description: "Economic model sustaining the Global Synchronizer: traffic fees, reward distribution, issuance, and the CC-USD conversion rate"
+description: "Economic model sustaining the Global Synchronizer: traffic fees, issuance, reward distribution, and the CC-USD conversion rate"
 ---
 
 Canton Coin (CC) is the economic engine of the Global Synchronizer. Validators, Super Validators, and application providers earn CC by contributing infrastructure and activity to the network. Users spend CC (by burning it) to purchase [synchronizer traffic](/global-synchronizer/deployment/synchronizer-traffic). The resulting burn-mint equilibrium ties the token's value to actual network utility.
+
+This page describes the tokenomics as currently implemented on MainNet. [Changes to the Tokenomics](#changes-to-the-tokenomics) lists upcoming changes and how the design has evolved since the [Canton Coin white paper](https://www.digitalasset.com/hubfs/Canton%20Network%20Files/Documents%20(whitepapers%2c%20etc...)/Canton%20Coin_%20A%20Canton-Network-native%20payment%20application.pdf).
 
 ## Burn-Mint Equilibrium
 
@@ -15,7 +17,7 @@ The Canton Coin application employs a burn-mint equilibrium mechanism, aiming to
 
 ## Traffic Economics
 
-Every message submitted to the Global Synchronizer consumes traffic. The sending validator is charged; recipients are not.
+Every message submitted to the Global Synchronizer consumes traffic. The sending participant is charged; recipients are not. Protocol-conformant confirmation responses are free, so a validator pays for the transactions submitted by the parties it hosts, not for the ones it confirms. See [Synchronizer Traffic](/global-synchronizer/deployment/synchronizer-traffic) for what counts as traffic.
 
 ### Base-Rate Allocation (Free Tier)
 
@@ -28,21 +30,18 @@ Base-rate traffic is always consumed first. Only when it is exhausted does extra
 
 ### Extra Traffic (Purchased by Burning CC)
 
-A validator increases its traffic credit balance by burning CC at the current USD-to-CC conversion rate (a USD/MB price). When needed, the operator of a validator (or a third-party service provider) burns CC in exchange for traffic credits. The CC burned creates a `ValidatorRewardCoupon` recording the amount of CC burnt, where the `user` is the validator operator hosting the purchasing party. No `AppRewardCoupon` is created for traffic purchases.
+Extra traffic costs `extraTrafficPrice` USD per MB, paid by burning CC at the round's [CC-USD conversion rate](#cc-usd-conversion-rate): buying *n* MB burns *n* × `extraTrafficPrice` / `amuletPrice` CC. Any party can buy extra traffic for any synchronizer member, in one of two ways:
 
-> ^^ fix this paragraph:
-> - something like this belongs here: - **Extra traffic price** -- the `extraTrafficPrice` in USD per MB, charged in CC at the prevailing conversion rate.
-> - reference coin price
-> - first sentence is wrong
-> - reference the traffic purchase docs, and in particular the option to purchase traffic with a CC transfer
-> - continue keeping it brief
+- **Validator app** -- the validator's [top-up automation](/global-synchronizer/deployment/synchronizer-traffic#buying-traffic-with-the-validator-apps-top-up-automation), when enabled, buys traffic for its participant before the balance runs out. Each purchase is at least `minTopupAmount` bytes, so that it amortizes the processing cost for Super Validators.
+- **Token standard transfer** -- a CC transfer to the traffic manager party, with the receiving member named in the memo. This lets any CC holder, including external parties and exchanges, [buy traffic with an ordinary transfer](/global-synchronizer/deployment/synchronizer-traffic#buying-traffic-with-a-token-standard-transfer).
 
-Automatic top-up automation is available so validators do not run out of traffic unexpectedly. A `minTopupAmount` parameter ensures each purchase is large enough to amortize the processing cost for Super Validators.
+Each purchase creates a `ValidatorRewardCoupon` whose `user` is the buyer. The validator hosting the buyer mints the reward (see [Validator Tranche](#validator-tranche)).
 
-Traffic accounting is per-validator -- all parties hosted on the same validator share one traffic balance. When a validator hosts external parties, it purchases traffic on their behalf. The Scan API provides traffic pricing parameters that validators can use to estimate costs for transactions submitted by external parties.
+Traffic accounting is per participant: all parties hosted on the same validator share one traffic balance, including external parties.
 
-> improve callout: prepared transactions provide an estimate
-> also check whether traffic-enforcement app is already documented, reference it
+<Tip>
+For transactions of external parties, the prepare step of the interactive submission API returns an estimate of the transaction's [traffic cost](/appdev/deep-dives/external-signing-transactions-part-1#traffic-cost-estimation). Validators that want to account for or limit the traffic of individual parties can use the [Traffic Enforcement App](/global-synchronizer/production-operations/local-traffic-management) (beta).
+</Tip>
 
 ### Cost Factors
 
@@ -51,27 +50,7 @@ The actual traffic drawn from a validator's balance for a given message depends 
 - **Payload size** -- the byte size of the sequenced message.
 - **Number of recipients** -- each recipient adds a delivery surcharge controlled by `readVsWriteScalingFactor` (specified in parts per 10,000). For example, at a factor of 4, a 1 MB message with 10 recipients costs `1,000,000 * (1 + 10 * 0.0004) = 1,004,000` bytes.
 
-All of these parameters live on the `AmuletRules` contract and can be queried through the Scan API.
-
-> fix paragraph ^^ now that I've removed a part
-
-## Reward Distribution
-
-{/* Begin adapted block from splice/docs/src/background/tokenomics/overview_tokenomics.rst lines 59-91 */}
-
-Network activity is tracked through **activity records**, each carrying a weight that determines the party's share of CC minting for a given round. Five key contract templates drive the accounting:
-
-- **`SvRewardCoupon`** -- one per Super Validator per round. SV minting rights are granted by the tokenomics committee through the [CIP process](https://github.com/canton-foundation/cips/blob/main/cip-0000/cip-0000.md) in exchange for operating SV infrastructure or contributing key resources.
-- **`ValidatorRewardCoupon`** -- created whenever CC is burned (traffic purchase) or an `AmuletRules_Transfer` executes. The coupon's weight reflects the amount of CC the validator burned.
-- **`ValidatorLivenessActivityRecord`** -- historically created one per live validator per round to reward availability. Validator liveness rewards have been discontinued under [CIP-0096](https://github.com/canton-foundation/cips/blob/main/cip-0096/cip-0096.md), which phased the per-validator liveness reward cap down to $0 effective 2026-04-30; validators now earn only through `ValidatorRewardCoupon` activity rewards.
-- **`AppRewardCoupon`** -- created when a featured application's transaction succeeds or when a `FeaturedAppActivityMarker` is converted by SV automation. Only featured applications receive rewards (per [CIP-0078](https://github.com/canton-foundation/cips/blob/main/cip-0078/cip-0078.md)).
-- **`FeaturedAppActivityMarker`** -- created in the business transaction for economically meaningful events (asset transfers, token mints/burns). SV automation converts these into `AppRewardCoupon` contracts.
-
-> missing: RewardCouponV2
-> also: move reward distribution after the issuance curve and minting schedule
-> furthermore I believe we should clearly distinguish between activity records and reward distribution/minting; similarly to how it is done in CIP-0104
-
-{/* End adapted block from overview_tokenomics.rst */}
+These parameters and the extra traffic price are part of the synchronizer fee configuration on the `AmuletRules` contract (`decentralizedSynchronizer.fees`). The Super Validators set them by vote, and they can be read through the Scan API. The SV apps apply them to the synchronizer's traffic parameters, which the sequencers enforce. See [Traffic parameters](/global-synchronizer/deployment/synchronizer-traffic#traffic-parameters) and [Calculating traffic cost](/global-synchronizer/deployment/synchronizer-traffic#calculating-traffic-cost).
 
 ## Issuance Curve and Minting Schedule
 
@@ -82,9 +61,7 @@ The issuance curve determines how much CC can be minted in each round. Each roun
 3. **Minting within a tranche** -- validators and application providers mint from their tranche in proportion to their recorded activity, up to a cap on the CC minted per CC of recorded activity. Super Validators mint their tranche in proportion to their weights.
 4. **Unminted rewards** -- whatever is not minted from a tranche goes to a pool of unminted rewards: because the recorded activity does not reach the tranche under the caps, or because rewards are not claimed in time.
 
-The Super Validator tranche is fixed: it does not grow when validators or application providers mint less than their tranches. No party receives unminted rewards automatically: Super Validators decide by on-ledger governance votes to mint amounts from the pool to a beneficiary ([CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md)) or to burn them ([CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md)).
-
-The [Canton Coin white paper](https://www.digitalasset.com/hubfs/Canton%20Network%20Files/Documents%20(whitepapers%2c%20etc...)/Canton%20Coin_%20A%20Canton-Network-native%20payment%20application.pdf) calls the tranches "pools" and describes the original computation. The subsections below describe the current one.
+The Super Validator tranche is fixed: it does not grow when validators or application providers mint less than their tranches. No party receives unminted rewards automatically: Super Validators decide by on-ledger governance votes to mint amounts from the pool to a beneficiary ([CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md)). The white paper calls the tranches "pools".
 
 ### Issuance Parameters
 
@@ -95,41 +72,62 @@ The `AmuletRules` contract holds the issuance curve: a schedule of `IssuanceConf
 - `validatorRewardPercentage` -- the fraction of the reward issuance allocated to the validator tranche.
 - `appRewardPercentage` -- the fraction of the reward issuance allocated to the application tranche.
 
-The Super Validator tranche is the remaining `1 - validatorRewardPercentage - appRewardPercentage` of the reward issuance, distributed proportionally to each SV's weight.
+The Super Validator tranche is the remaining `1 - validatorRewardPercentage - appRewardPercentage` of the reward issuance.
 
 ### Validator Tranche
 
-Validators record activity by burning CC, in particular to purchase traffic: each burn creates a `ValidatorRewardCoupon` for the validator operator. Validators mint up to `validatorRewardCap` CC per CC burned. The rest of the tranche was offered as liveness rewards to all active validators, up to `optValidatorFaucetCap` USD per validator per round. That cap is $0 effective 2026-04-30 per [CIP-0096](https://github.com/canton-foundation/cips/blob/main/cip-0096/cip-0096.md), so the rest of the validator tranche now goes to the unminted pool.
-
-> reading the current tokenomics interleaved with the changes is confusion
-> we should only describe the status quo and add a separate section at the end describing the changes
-> we should also give a heads-up for the one upcoming change CIP-0104 activation, and describe how it will change the status quo
+Validators record activity by burning CC for traffic: each purchase creates a `ValidatorRewardCoupon` for the buyer, which the buyer's validator mints. Validators mint up to `validatorRewardCap` CC per CC burned, and the rest of the tranche goes to the unminted pool. The tranche can also fund liveness rewards for all active validators, up to `optValidatorFaucetCap` USD per validator per round, but that cap is set to $0.
 
 ### Application Tranche
 
-Featured apps record activity by creating `FeaturedAppActivityMarker` contracts in their transactions for economically meaningful events, such as asset transfers. SV automation converts each marker into an `AppRewardCoupon` for `featuredAppActivityMarkerAmount` USD of activity, converted to CC at the round's conversion rate. The tranche is split in two steps: first among all app activity at up to `unfeaturedAppRewardCap` CC per CC of activity, then the remainder among featured app activity up to `featuredAppRewardCap`. The rest goes to the unminted pool.
+Only featured applications earn app rewards. A featured app records activity by creating `FeaturedAppActivityMarker` contracts in its transactions for economically meaningful events, such as asset transfers; a CC transfer that the app features with its `FeaturedAppRight` creates one as well. SV automation converts each marker into an `AppRewardCoupon` worth `featuredAppActivityMarkerAmount` USD times the marker's weight, converted to CC at the round's conversion rate. Featured activity is rewarded at up to `featuredAppRewardCap` CC per CC of activity, and the rest of the tranche goes to the unminted pool. See [App Rewards](/appdev/app-rewards) for how to get featured and record activity.
 
-#### Traffic-Based App Rewards
+The computation still splits the tranche in two steps: first among all app activity at up to `unfeaturedAppRewardCap`, then among featured activity up to `featuredAppRewardCap`. As no unfeatured activity is recorded anymore, the effective cap for featured apps is `featuredAppRewardCap`.
 
-[CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md) is approved but not yet activated. Once activated, it replaces activity markers by measuring application activity from the traffic that confirmed transactions consume on the Global Synchronizer. Two kinds of activity are recorded, both measured in traffic burned:
+### Super Validator Tranche
 
-- **App activity** -- the traffic cost of a user-submitted transaction is split among the featured app providers that confirm it, in proportion to the sizes of the parts of the transaction they confirm. The traffic cost of a transaction submitted by a featured app is recorded in full as that app's activity.
-- **Asset activity** -- when a featured asset-moving app submits a transaction, an extra `extraFeaturedAssetActivityWeight` (default 20%) of its traffic cost is split among the featured assets used in the transaction, with at most `maxExtraFeaturedAssetActivityWeightPerAsset` (default 10%) per asset. Canton Coin counts as a featured asset whose asset activity is assigned to the submitting app.
+The Super Validator tranche is split among SVs in proportion to their reward weights. The Tokenomics Committee grants these weights through the [CIP process](https://github.com/canton-foundation/cips) in exchange for operating an SV node or contributing key infrastructure or activity to the network. Each SV can split its weight among beneficiaries and claims one `SvRewardCoupon` per beneficiary per round. See [Super Validator Rewards](/global-synchronizer/splice-fundamentals/sv-live-tokenomics).
 
-The application tranche then first rewards app activity, at up to `featuredAppRewardCap` CC per CC of traffic burned (set to 0.79 by CIP-0104). What remains of the tranche rewards asset activity at the same cap, and the rest goes to the unminted pool. `unfeaturedAppRewardCap` is no longer used. See [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) for how rewards are computed, paid out as coupons, and activated.
+### Development Fund
+
+Each round, the development fund share is recorded as an `UnclaimedDevelopmentFundCoupon`. The development fund manager designated by the foundation allocates these coupons to beneficiaries, who then mint them. See [Development Fund](/global-synchronizer/splice-fundamentals/validator-development-fund).
+
+## Reward Distribution
+
+Rewards are accounted per round. A new round opens every `tickDuration` (10 minutes by default), and each round goes through three steps: activity recording, reward computation, and minting. Several rounds are in flight at once, each in a different step.
+
+### Activity Recording
+
+While a round's `OpenMiningRound` is open, activity records are created against it:
+
+| Tranche | Activity record | Created when | Weight |
+| --- | --- | --- | --- |
+| Validator | `ValidatorRewardCoupon` | a party buys traffic | CC burned |
+| Application | `AppRewardCoupon` | SV automation converts a featured app's `FeaturedAppActivityMarker` | `featuredAppActivityMarkerAmount` USD times the marker weight, in CC |
+| Super Validator | `SvRewardCoupon` | an SV claims its reward for the round, one coupon per beneficiary | the beneficiary's share of the SV's reward weight |
+
+Once traffic-based app rewards are activated, `RewardCouponV2` replaces `AppRewardCoupon` (see [Upcoming Changes](#upcoming-changes)).
+
+### Reward Computation
+
+When a round closes for activity, it becomes a `SummarizingMiningRound`: the SVs total its activity per record type and apply the tranches and caps described [above](#issuance-curve-and-minting-schedule). The result is an `IssuingMiningRound` that records, for each record type, the CC to mint per unit of weight. The same step records the parts of the tranches that the round's activity does not cover in an `UnclaimedReward` contract (the unminted pool), and the development fund share in an `UnclaimedDevelopmentFundCoupon`.
+
+### Minting
+
+While a round's `IssuingMiningRound` is open, the party entitled to an activity record mints its weight times the round's issuance per unit of weight, by using the record as an input to an `AmuletRules_Transfer`. The validator app does this automatically for the parties it hosts locally. External parties sign their own transactions, so they either set up a [minting delegation](/global-synchronizer/splice-fundamentals/rewards-minting) to their validator or run their own automation. Records not minted before the round closes expire, and their amount goes to the unminted pool.
 
 ## Fee Schedules and Round Snapshots
 
 Fee and issuance parameters are stored on the **`AmuletRules`** contract, which the DSO governs through on-ledger voting. Transactions do not read these parameters from `AmuletRules` directly, but from snapshot contracts that the DSO creates periodically and that stay valid for a while. All transactions using the same snapshot use consistent pricing, and a transaction prepared against a snapshot can still be submitted while the snapshot is valid.
 
-[CIP-0078](https://github.com/canton-foundation/cips/blob/main/cip-0078/cip-0078.md) eliminated nearly all fees for CC transfers and locks. The holding fee remains -- a fixed USD-denominated fee per separate coin contract (UTXO) per round, independent of coin amount. Holding fees incentivize merging small coins to reduce on-ledger storage. They are charged only on expired coin contracts via `Amulet_Expire`, not during transfers.
+CC transfers and locks charge no fees. The one remaining fee is the holding fee: a fixed USD-denominated fee per coin contract (UTXO) per round, independent of the coin's amount, which incentivizes merging small coins to reduce on-ledger storage. It is not charged on transfers, but only when the SVs expire a coin whose accumulated holding fees exceed its amount.
 
 ### Snapshot Contracts
 
 There are two kinds of snapshot contracts, which differ in how often they are created and how long they stay valid:
 
-- **`OpenMiningRound`** -- created for every round (every 10 minutes by default) shortly before the round opens. It snapshots the `IssuanceConfig`, the USD-denominated fees and the CC-USD conversion rate. Activity is recorded against the open rounds, and rewards are computed per round: as the round progresses through its phases, an **`IssuingMiningRound`** contract records the computed amount-to-mint-per-activity-weight for each reward type.
-- **`ExternalPartyConfigState`** -- created every `externalPartyConfigStateTickDuration` (default 24 hours) and valid for twice that time. It copies from the latest open round the values that end-user CC transactions need: the CC-USD conversion rate, the holding fee, the transfer limits and the traffic price. Token standard transfers and allocations, transfer preapprovals, traffic purchases and coin expiry use it instead of an `OpenMiningRound`. As there is always one valid for at least another 24 hours, external parties can sign such a transaction up to 24 hours before it is submitted ([CIP-0107](https://github.com/canton-foundation/cips/blob/main/cip-0107/cip-0107.md)). In return, changes to these values take up to 48 hours to reach all such transactions.
+- **`OpenMiningRound`** -- created for every round (every 10 minutes by default) shortly before the round opens. It snapshots the `IssuanceConfig`, the USD-denominated fees and the CC-USD conversion rate. Activity is recorded against it (see [Reward Distribution](#reward-distribution)), and traffic purchases through the validator app use its prices.
+- **`ExternalPartyConfigState`** -- created every `externalPartyConfigStateTickDuration` (default 24 hours) and valid for twice that time. It copies from the latest open round the values that end-user CC transactions need: the CC-USD conversion rate, the holding fee, the transfer limits and the traffic price. Token standard transfers and allocations, transfer preapprovals, traffic purchases by token standard transfer, and coin expiry use it instead of an `OpenMiningRound`. As there is always one valid for at least another 24 hours, external parties can sign such a transaction up to 24 hours before it is submitted. In return, changes to these values take up to 48 hours to reach all such transactions.
 
 ## CC-USD Conversion Rate
 
@@ -141,19 +139,41 @@ Each Super Validator publishes the CC conversion rate they consider appropriate.
 
 The resulting `amuletPrice` (USD per CC) is recorded on each `OpenMiningRound` contract and can be queried through the Scan API or Scan UI. All USD-denominated fees (traffic costs, reward caps) are converted to CC at this rate when applied.
 
-## How Validators Earn
+## Changes to the Tokenomics
 
-> The title is misleading. Validators do not earn anymore, but they get rewards for traffic they purchase.
+The [Canton Coin white paper](https://www.digitalasset.com/hubfs/Canton%20Network%20Files/Documents%20(whitepapers%2c%20etc...)/Canton%20Coin_%20A%20Canton-Network-native%20payment%20application.pdf) describes the original design. The CIPs below have changed it or will change it.
 
-Validators earn CC through **activity rewards**:
+### Upcoming Changes
 
-- **Activity rewards** -- when a validator's users burn CC (traffic purchases or transfers), the resulting `ValidatorRewardCoupon` entitles the validator to mint CC proportional to the amount burned. Validators that drive more network usage earn more.
+#### Traffic-Based App Rewards
 
-<Note>
-**Validator liveness rewards have been discontinued.** Validators historically also minted a `ValidatorLivenessActivityRecord` each round simply for being available to validate transactions, capped at a per-round USD-equivalent faucet amount. Under [CIP-0096](https://github.com/canton-foundation/cips/blob/main/cip-0096/cip-0096.md) that cap was phased down to **$0**, effective 2026-04-30, so liveness no longer provides CC income. Activity rewards are now the only validator minting mechanism.
-</Note>
+[CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md) (approved 2026-10-27) replaces activity markers by measuring application activity from the traffic that confirmed transactions consume. Its first increment, free confirmation responses, is live. SVs can run the new reward computation in dry-run mode, with its results visible in Scan, before switching minting to it; the switch requires approval by the Tokenomics Committee. Once switched on, the application tranche works as follows:
 
-For validators hosting external parties (parties that sign with their own keys rather than through the validator), minting can be handled either through a **minting delegation** to the validator or through custom automation calling `AmuletRules_Transfer` each round.
+- **Activity recording** -- SVs measure activity from sequencer and mediator data; apps no longer create markers. Two kinds of activity are recorded, both measured in traffic burned:
+  - **App activity** -- the traffic cost of a user-submitted transaction is split among the featured app providers that confirm it, in proportion to the traffic of the parts of the transaction they confirm. The traffic cost of a transaction submitted by a featured app is recorded in full as that app's activity.
+  - **Asset activity** -- when a featured asset-moving app submits a transaction, an extra `extraFeaturedAssetActivityWeight` (default 20%) of its traffic cost is split among the featured assets used in the transaction, with at most `maxExtraFeaturedAssetActivityWeightPerAsset` (default 10%) per asset. Canton Coin counts as a featured asset whose asset activity is assigned to the submitting app.
+- **Reward computation** -- the SV apps compute the rewards off-ledger and agree on them by supermajority. The tranche first rewards app activity, at up to `featuredAppRewardCap` CC per CC of traffic burned (set to 0.79 by CIP-0104). What remains rewards asset activity at the same cap, and the rest goes to the unminted pool. `unfeaturedAppRewardCap` is no longer used. A party's rewards for a round below `appRewardCouponThreshold` (default $0.50) are not minted.
+- **Minting** -- instead of many `AppRewardCoupon`s, each rewarded party receives one `RewardCouponV2` per round, valid for `rewardCouponTimeToLive` (default 36 hours) so that minting can be batched across rounds. Beneficiaries are assigned when minting; see [Reward Sharing](/global-synchronizer/splice-fundamentals/reward-sharing).
+
+Validator, Super Validator and development fund rewards are unchanged. See [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) for the computation in detail and how it is activated.
+
+#### Burning from the Unminted Pool
+
+[CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md) (approved 2026-04-23) lets Super Validators vote to burn an amount from the unminted pool, for example the rewards held in escrow for an SV whose weight is reduced. It is implemented for Splice 0.11.0.
+
+### Past Changes
+
+Newest first:
+
+| Change | CIP | Splice release | What changed |
+| --- | --- | --- | --- |
+| Traffic purchase by token standard transfer | -- | [0.10.0](/global-synchronizer/release-notes/splice#0100) | Any CC holder can buy traffic with a CC transfer. |
+| Free confirmation responses | [CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md), increment 1 | [0.5.11](/global-synchronizer/release-notes/splice#0511) | Validators pay for the transactions they submit, not for the ones they confirm. |
+| End of validator liveness rewards | [CIP-0096](https://github.com/canton-foundation/cips/blob/main/cip-0096/cip-0096.md) | -- (governance vote, effective 2026-04-30) | `optValidatorFaucetCap` was phased down to $0, so validators no longer record liveness, and the rest of the validator tranche goes to the unminted pool. |
+| 24-hour submission delay | [CIP-0107](https://github.com/canton-foundation/cips/blob/main/cip-0107/cip-0107.md) | [0.5.16](/global-synchronizer/release-notes/splice#0516) | `ExternalPartyConfigState` snapshots let external parties sign end-user CC transactions up to 24 hours before submission. |
+| Development fund | [CIP-0082](https://github.com/canton-foundation/cips/blob/main/cip-0082/cip-0082.md) | [0.5.7](/global-synchronizer/release-notes/splice#057) | 5% of each round's issuance goes to the development fund before the reward tranches. |
+| Fee removal | [CIP-0078](https://github.com/canton-foundation/cips/blob/main/cip-0078/cip-0078.md) | [0.4.17](/global-synchronizer/release-notes/splice#0417) | No transfer or lock fees; the holding fee is only charged when a coin expires. Transfers no longer create validator rewards or unfeatured app rewards. |
+| Minting from the unminted pool | [CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md) | [0.4.4](/global-synchronizer/release-notes/splice#044) | Super Validators can vote to mint amounts from the unminted pool. |
 
 ## Further Reading
 
