@@ -21,7 +21,8 @@ Two CIPs define locking requirements, and a third specifies how they are enforce
 
 ## Concepts
 
-- **Lock owner:** the party that owns the CC in a lock. The lock owner is the party that sends the lock requests described below.
+- **Lock owner:** the party that owns the CC in a lock. The lock owner is the party that sends the lock requests described below, unless the lock has custom controllers.
+- **Controllers:** the parties that must approve an action on a lock. By default, this is the lock owner alone. See [Custom Controllers](#custom-controllers).
 - **Lock subject:** the SV or FA whose locking requirement the lock contributes to. See [Choose the Lock Subject](#choose-the-lock-subject).
 - **Lock kind:** the purpose of the lock: `sv-lock`, `fa-lock`, or `provisional-fa-lock`. See [Lock Kinds and Vesting Periods](#lock-kinds-and-vesting-periods).
 - **Locked and vesting:** a lock is either locked, or vesting after an unlock. Only locked CC counts toward locking requirements. Vested CC is returned to the lock owner when the owner withdraws it. See [Withdraw Vested Funds](#withdraw-vested-funds).
@@ -97,7 +98,9 @@ In the Splice Portfolio app:
 | Propose a lock transfer | Lock owner | `0` | [Propose a Lock Transfer](#propose-a-lock-transfer) |
 | Unlock a provisional FA lock | Lock owner | `0` | [FA Locks and Provisional FA Locks](#fa-locks-and-provisional-fa-locks) |
 
-Accepting, rejecting, or withdrawing a substitution or lock transfer proposal does not use the Transfer form. Click the proposal on the **Offers** page instead.
+For a lock with custom controllers, a controller sends the request instead of the lock owner. See [Custom Controllers](#custom-controllers).
+
+Accepting, rejecting, or withdrawing a [proposal](#proposals) does not use the Transfer form. Click the proposal on the **Offers** page instead.
 
 ## Build the Memo
 
@@ -120,7 +123,7 @@ Values use these formats:
 | Vesting duration and end time | An integer number of microseconds, copied from the lock's **Description** | `31557600000000` |
 | Controllers | A JSON list of controller sets, each a list of full party IDs. See [Custom Controllers](#custom-controllers). | `[["example-custodian::12200cc0…7346"]]` |
 
-Some actions act on an existing lock, and their memo identifies that lock by its kind, subject, and status. For these actions, open the lock's row on the **Offers** page and copy the values from its **Description**.
+Some actions act on an existing lock, and their memo identifies that lock by its kind, subject, status, and controllers. For these actions, open the lock's row on the **Offers** page and copy the values from its **Description**.
 
 To build the memo for an action:
 
@@ -234,6 +237,8 @@ cip-127/memo:request=create-lock&lock-kind=fa-lock&lock-subject=example-app-prov
 ```
 
 For a provisional FA lock, use the same memo with `lock-kind=provisional-fa-lock`.
+
+To set custom controllers, add the controller keys at the end of the memo. See [Custom Controllers](#custom-controllers).
 
 ![Make a transfer dialog with a request to create an SV lock of 15,000](/images/governance-locks/create-lock-form.png)
 
@@ -652,11 +657,11 @@ Wallets work with both the locks and the requests that change them. All of them 
 
 - **Locks:** each lock implements the `TransferInstruction` interface (V1 and V2) as a pending transfer:
   - The sender is the lock owner, and the receiver is the lock manager address.
-  - The memo lists `lock-kind`, `lock-subject`, and `lock-status`. A vesting lock also lists `lock-vesting-duration-micros`, `lock-vesting-end-time-micros`, and `lock-vesting-info`.
+  - The memo lists `lock-kind`, `lock-subject`, and `lock-status`. A vesting lock also lists `lock-vesting-duration-micros`, `lock-vesting-end-time-micros`, and `lock-vesting-info`. A lock with custom controllers also lists its controller keys.
   - The V1 status is `TransferPendingInternalWorkflow`.
   - The expiration (`executeBefore` in V1) is the maximum time for a locked lock, and the end of the vesting period for a vesting lock. In V2, `expiresAt` is empty for a locked lock.
   - Show locks as in-flight or pending transfers. Do not offer to accept, reject, or withdraw a lock: the lock contract rejects these choices.
-- **Proposals:** substitution and lock transfer proposals also implement the `TransferInstruction` interface. Their memos start with `cip-127/memo:request=accept-to-substitute-lock` or `cip-127/memo:request=accept-to-transfer-lock`. The receiver can accept or reject a proposal with the standard token standard choices, and the sender can withdraw it.
+- **Proposals:** unlock, withdrawal, substitution, and lock transfer proposals also implement the `TransferInstruction` interface. Their memos start with `cip-127/memo:request=` followed by `accept-to-unlock-lock`, `accept-to-withdraw-vested-funds`, `accept-to-substitute-lock`, or `accept-to-transfer-lock`. In V2, `availableActions` lists the parties that can accept, reject, or withdraw a proposal. In V1, the status is `TransferPendingInternalWorkflow`, and its `pendingActions` list the same parties. Unlock and withdrawal proposals cannot be accepted or rejected through V1.
 - **Requests:** a wallet sends a lock request as a standard two-step transfer, with the `TransferFactory_Transfer` choice, to the lock manager address. Put the memo in the `splice.lfdecentralizedtrust.org/reason` metadata key. The Splice Daml code reads the lock request only from this memo, and checks that the receiver is the lock manager address.
 
 We recommend that wallets list governance locks and their multi-step workflows (transfers and substitutions) separately from token standard transfer offers. We also recommend that wallets build custom forms for creating lock requests, and support their users with extra validation (e.g., SV right owner name validation).
@@ -675,6 +680,8 @@ To compute the locked amounts:
     - `GLK_FeaturedApp`, with the featured app provider party in `provider`
     - `GLK_ProvisionalFeaturedApp`, with the featured app provider party in `provider`
 3. Sum the `amount` field of each group, across all values of `owner`.
+
+Custom controllers are in `specification.controllers` for locked locks and `specification.vestingControllers` for vesting locks. They do not change the sums.
 
 Provisional FA locks form their own groups, separate from FA locks with the same provider. See [How Locked Funds Are Aggregated](#how-locked-funds-are-aggregated).
 
