@@ -60,24 +60,55 @@ Network activity is tracked through **activity records**, each carrying a weight
 
 ## Issuance Curve and Minting Schedule
 
-The `AmuletRules` contract holds the issuance curve: a schedule of `IssuanceConfig` values that change with the time elapsed since network launch. Each `OpenMiningRound` snapshots the `IssuanceConfig` in effect for it, which defines the maximum CC that can be minted in that round. Its key fields are:
+The issuance curve determines how much CC can be minted in each round. Each round's issuance is split as follows:
+
+1. **Development fund** -- 5% of each round's issuance is set aside for the development fund under [CIP-0082](https://github.com/canton-foundation/cips/blob/main/cip-0082/cip-0082.md).
+2. **Reward tranches** -- the rest, the round's *reward issuance*, is split by fixed percentages into a validator tranche, an application tranche, and a Super Validator tranche.
+3. **Minting within a tranche** -- validators and application providers mint from their tranche in proportion to their recorded activity, up to a cap on the CC minted per CC their activity burned. Super Validators mint their tranche in proportion to their weights.
+4. **Unminted rewards** -- whatever is not minted from a tranche goes to a pool of unminted rewards: because the recorded activity does not reach the tranche under the caps, or because rewards are not claimed in time.
+
+The Super Validator tranche is fixed: it does not grow when validators or application providers mint less than their tranches. No party receives unminted rewards automatically: Super Validators decide by on-ledger governance votes to mint amounts from the pool to a beneficiary ([CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md)) or to burn them ([CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md)).
+
+The [Canton Coin white paper](https://www.digitalasset.com/hubfs/Canton%20Network%20Files/Documents%20(whitepapers%2c%20etc...)/Canton%20Coin_%20A%20Canton-Network-native%20payment%20application.pdf) calls the tranches "pools" and describes the original computation. The subsections below describe the current one.
+
+### Issuance Parameters
+
+The `AmuletRules` contract holds the issuance curve: a schedule of `IssuanceConfig` values that change with the time elapsed since network launch. Each `OpenMiningRound` snapshots the `IssuanceConfig` in effect for it. Its key fields are:
 
 - `amuletToIssuePerYear` -- the annual ceiling on new CC issuance. Per-round issuance is derived by dividing this number by the number of rounds per year (rounds start every 10 minutes by default, so roughly 52,560 rounds per year).
-- `optDevelopmentFundPercentage` -- the fraction of per-round issuance set aside for the development fund under [CIP-0082](https://github.com/canton-foundation/cips/blob/main/cip-0082/cip-0082.md) (default 5%). The rest is the round's *reward issuance*.
-- `validatorRewardPercentage` -- the fraction of the reward issuance allocated to validator activity rewards (burn-proportional coupons).
-- `appRewardPercentage` -- the fraction of the reward issuance allocated to application rewards.
+- `optDevelopmentFundPercentage` -- the fraction of per-round issuance set aside for the development fund (default 5%). The rest is the round's reward issuance.
+- `validatorRewardPercentage` -- the fraction of the reward issuance allocated to the validator tranche.
+- `appRewardPercentage` -- the fraction of the reward issuance allocated to the application tranche.
 
-Super Validators receive the rest of the reward issuance, `1 - validatorRewardPercentage - appRewardPercentage`, distributed proportionally to each SV's weight. This share is fixed: it does not depend on how much of the validator and app tranches is claimed. The [Canton Coin white paper](https://www.digitalasset.com/hubfs/Canton%20Network%20Files/Documents%20(whitepapers%2c%20etc...)/Canton%20Coin_%20A%20Canton-Network-native%20payment%20application.pdf) calls these tranches "pools".
+The Super Validator tranche is the remaining `1 - validatorRewardPercentage - appRewardPercentage` of the reward issuance, distributed proportionally to each SV's weight.
 
-Within the validator and app tranches, issuance per coupon is capped by `validatorRewardCap`, `unfeaturedAppRewardCap`, `featuredAppRewardCap`, and the USD-denominated per-validator `optValidatorFaucetCap`. Any part of a tranche left over under one cap is offered under the next cap of the same tranche -- for example, from unfeatured to featured app rewards. Since the `optValidatorFaucetCap` (the validator liveness faucet) is $0 effective 2026-04-30 per [CIP-0096](https://github.com/canton-foundation/cips/blob/main/cip-0096/cip-0096.md), it no longer contributes validator income.
+### Validator Tranche
 
-Rewards left unclaimed in any tranche -- including the Super Validator tranche -- as well as expired reward coupons go to a pool of unminted rewards. No party receives these rewards automatically: Super Validators decide by on-ledger governance votes to mint amounts from this pool to a beneficiary ([CIP-0066](https://github.com/canton-foundation/cips/blob/main/cip-0066/cip-0066.md)) or to burn them ([CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md)).
+Validators record activity by burning CC, in particular to purchase traffic: each burn creates a `ValidatorRewardCoupon` for the validator operator. Validators mint up to `validatorRewardCap` CC per CC burned. The rest of the tranche was offered as liveness rewards to all active validators, up to `optValidatorFaucetCap` USD per validator per round. That cap is $0 effective 2026-04-30 per [CIP-0096](https://github.com/canton-foundation/cips/blob/main/cip-0096/cip-0096.md), so the rest of the validator tranche now goes to the unminted pool.
+
+### Application Tranche
+
+With traffic-based app rewards ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md)), application activity is measured from the traffic that confirmed transactions consume on the Global Synchronizer. Two kinds of activity are recorded, both measured in traffic burned:
+
+- **App activity** -- the traffic cost of a user-submitted transaction is split among the featured app providers that confirm it, in proportion to the sizes of the parts of the transaction they confirm. The traffic cost of a transaction submitted by a featured app is recorded in full as that app's activity.
+- **Asset activity** -- when a featured asset-moving app submits a transaction, an extra `extraFeaturedAssetActivityWeight` (default 20%) of its traffic cost is split among the featured assets used in the transaction, with at most `maxExtraFeaturedAssetActivityWeightPerAsset` (default 10%) per asset. Canton Coin counts as a featured asset whose asset activity is assigned to the submitting app.
+
+The application tranche first rewards app activity, at up to `featuredAppRewardCap` CC per CC of traffic burned (0.79 per CIP-0104). What remains of the tranche rewards asset activity at the same cap, and the rest goes to the unminted pool. See [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) for how rewards are computed, paid out as coupons, and activated.
+
+Before traffic-based app rewards are activated, app activity is recorded with `FeaturedAppActivityMarker` contracts, and the tranche is split in two steps: first among all apps at up to `unfeaturedAppRewardCap`, then the remainder among featured apps up to `featuredAppRewardCap`.
 
 ## Fee Schedules and Round Snapshots
 
-Fee parameters are stored on the **`AmuletRules`** contract, which the DSO governs through on-ledger voting. When a new mining round is created (shortly before it opens), the current USD-denominated fee values and the CC-USD conversion rate are snapshotted into an **`OpenMiningRound`** contract so that all transactions within that round use consistent pricing. As the round progresses through its phases, an **`IssuingMiningRound`** contract records the computed amount-to-mint-per-activity-weight for each reward type.
+Fee and issuance parameters are stored on the **`AmuletRules`** contract, which the DSO governs through on-ledger voting. Transactions do not read these parameters from `AmuletRules` directly, but from snapshot contracts that the DSO creates periodically and that stay valid for a while. All transactions using the same snapshot use consistent pricing, and a transaction prepared against a snapshot can still be submitted while the snapshot is valid.
 
 [CIP-0078](https://github.com/canton-foundation/cips/blob/main/cip-0078/cip-0078.md) eliminated nearly all fees for CC transfers and locks. The holding fee remains -- a fixed USD-denominated fee per separate coin contract (UTXO) per round, independent of coin amount. Holding fees incentivize merging small coins to reduce on-ledger storage. They are charged only on expired coin contracts via `Amulet_Expire`, not during transfers.
+
+### Snapshot Contracts
+
+There are two kinds of snapshot contracts, which differ in how often they are created and how long they stay valid:
+
+- **`OpenMiningRound`** -- created for every round (every 10 minutes by default) shortly before the round opens. It snapshots the `IssuanceConfig`, the USD-denominated fees and the CC-USD conversion rate. Activity is recorded against the open rounds, and rewards are computed per round: as the round progresses through its phases, an **`IssuingMiningRound`** contract records the computed amount-to-mint-per-activity-weight for each reward type.
+- **`ExternalPartyConfigState`** -- created every `externalPartyConfigStateTickDuration` (default 24 hours) and valid for twice that time. It copies from the latest open round the values that end-user CC transactions need: the CC-USD conversion rate, the holding fee, the transfer limits and the traffic price. Token standard transfers and allocations, transfer preapprovals, traffic purchases and coin expiry use it instead of an `OpenMiningRound`. As there is always one valid for at least another 24 hours, external parties can sign such a transaction up to 24 hours before it is submitted ([CIP-0107](https://github.com/canton-foundation/cips/blob/main/cip-0107/cip-0107.md)). In return, changes to these values take up to 48 hours to reach all such transactions.
 
 ## CC-USD Conversion Rate
 
