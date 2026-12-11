@@ -133,35 +133,10 @@ kubectl exec -n validator statefulset/postgres -- df -h /var/lib/postgresql/data
 
 ---
 
-## Runbook: Failed Upgrade Rollback
+## Runbook: Upgrade Rollback
 
-**Detection:** After a `helm upgrade`, the validator is in a crash loop or producing `UnrecoverableError` messages.
-
-**Assessment:**
-
-```bash
-# Check the current release state
-helm history validator -n validator
-
-# Check pod logs for the specific error
-kubectl logs -n validator deployment/validator-app --tail=200
-```
-
-**Action:**
-
-1. **Do not** restart repeatedly -- this can worsen state corruption.
-2. Roll back to the previous working Helm release:
-   ```bash
-   helm rollback validator <previous-revision> -n validator
-   ```
-3. Verify the rollback restored the previous container images:
-   ```bash
-   kubectl -n validator get deploy validator-app \
-     -o "jsonpath={.spec.template.spec.containers[0].image}"
-   ```
-4. Once stable, investigate the upgrade failure before reattempting. Common causes: missing migration configuration, wrong database name, or incompatible values file.
-
-**Verification:** Health endpoint returns 200 and the validator is processing transactions.
+Rolling back a Splice upgrade, i.e., downgrading, is not supported without restoring from [backup](/global-synchronizer/production-operations/validator-backups).
+If you want to revert your deployment to an older version, restore your deployment from a backup taken while your deployment was on the target version (or on an even older version, and upgrade from there).
 
 ---
 
