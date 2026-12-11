@@ -218,8 +218,8 @@ In certain cases, it might be necessary to access the metadata of a ledger updat
 | `trace_context`             | `trace_context`            | Ledger API trace context (user defined type containing `(trace_parent: text, trace_state: text)`) (see `trace_context <com.daml.ledger.api.v2.Completion.trace_context>` and `pqs-trace-context-propagation`) |
 | `external_transaction_hash` | `bytea`                    | Hash of the transaction submitted by the external party (see `external_transaction_hash <com.daml.ledger.api.v2.Transaction.external_transaction_hash>`). `NULL` if the update is a reassignment. |
 | `paid_traffic_cost`         | `bigint`                   | Traffic cost paid by the submitting Participant Node. Null when the Participant Node is not the submitter, or if processed before the Participant Node started serving traffic cost on the Ledger API or for repair transactions. Zero when the submitter's Synchronizer does not enforce traffic control. Positive when traffic control is enforced (`enforceRateLimiting = true` must be set on the sequencer for the `TrafficReceipt` to be populated and produce non-null values). See `paid_traffic_cost <com.daml.ledger.api.v2.Transaction.paid_traffic_cost>`. |
-| `synchronizer_id`          | `text`                      | Synchronizer ID of the transaction or reassignment. |
-| `record_time`              | `timestamp with time zone`  | Record time of the transaction or reassignment. |
+| `synchronizer_id`           | `text`                     | ID of the synchronizer that synchronized the transaction or reassignment. It refers to the source/target synchronizer for an unassign/assign update respectively. |
+| `record_time`               | `timestamp with time zone` | Time at which the transaction or reassignment was recorded by the synchronizer. |
 
 A query against the contracts/exercises can easily and efficiently be enriched with the transaction metadata by joining through the appropriate `*_at_ix` column, for example:
 
@@ -248,7 +248,7 @@ A query against the contracts/exercises can easily and efficiently be enriched w
 Summary functions are available to provide an overview of the ledger data available within the nominated offset range:
 
 - `summary_transients(from_offset, to_offset)`: the number of transients per Daml fully qualified name within the offset range.
-- `summary_updates(from_offset, to_offset)`: summary of create and archive counts per Daml fully qualified name within the offset range.
+- `summary_updates(from_offset, to_offset)`: summary of create, archive, assign and unassign counts per Daml fully qualified name within the offset range.
 
 The following functions retrieve event counts per `template_fqn`:
 
@@ -256,6 +256,8 @@ The following functions retrieve event counts per `template_fqn`:
 - `summary_creates(from_offset, to_offset)`
 - `summary_archives(from_offset, to_offset)`
 - `summary_exercises(from_offset, to_offset)`
+
+`summary_reassignments` counts the reassignment events per `template_fqn`, `source_synchronizer_id` and `target_synchronizer_id`.
 
 ## Lookup functions
 
