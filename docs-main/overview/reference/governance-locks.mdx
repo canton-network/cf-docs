@@ -121,7 +121,7 @@ Values use these formats:
 | Amount in a memo key | A plain number of CC, without commas, spaces, or units | `10000` |
 | Time | ISO 8601 in UTC, ending in `Z` | `2026-10-24T00:00:00Z` |
 | Vesting duration and end time | An integer number of microseconds, copied from the lock's **Description** | `31557600000000` |
-| Controllers | A JSON list of controller sets, each a list of full party IDs. See [Custom Controllers](#custom-controllers). | `[["example-custodian::12200cc0ace45dd89c627d67669391ce0cf519dffff1aeedd643a56b2fe822f37346"]]` |
+| Controllers | A JSON list of controller sets, each a list of full party IDs in double quotes. See [Custom Controllers](#custom-controllers). | `[["example-custodian::12200cc0ace45dd89c627d67669391ce0cf519dffff1aeedd643a56b2fe822f37346"]]` |
 
 Some actions act on an existing lock, and their memo identifies that lock by its kind, subject, status, and controllers. For these actions, open the lock's row on the **Offers** page and copy the values from its **Description**.
 
@@ -558,7 +558,7 @@ Set them when you create a lock, with these optional memo keys:
 | `substitution-controllers` | Substitutions and lock transfers of the locked lock |
 | `vesting-controllers` | Withdrawals, substitutions, and lock transfers of the vesting lock that an unlock creates |
 
-The value is a JSON list of controller sets, and each set is a list of full party IDs. An action goes through once every party in one set approves it. For example, `[["A","B"]]` requires both A and B, and `[["A"],["B"]]` requires either one. Do not put spaces in the JSON, such as after a comma.
+The value is a JSON list of controller sets, and each set is a list of full party IDs in double quotes. An action goes through once every party in one set approves it. For example, `[["A","B"]]` requires both A and B, and `[["A"],["B"]]` requires either one. Do not put spaces in the JSON, such as after a comma.
 
 When a key is set, only the parties in its sets can approve that action. The lock owner can approve an unlock or withdrawal only if it is in one of the sets. A lock transfer always needs the lock owner and the new owner as well, and a substitution needs the proposer. See [Proposals](#proposals). A key that is not set leaves the action to the lock owner.
 
@@ -656,6 +656,28 @@ cip-127/memo:request=unlock-and-start-vesting&unlock-amount=<amount>&lock-kind=p
 ```
 cip-127/memo:request=unlock-and-start-vesting&unlock-amount=15000&lock-kind=provisional-fa-lock&lock-subject=example-app-provider::1220d5bef46570772b73448a710e0160035982683f2bc07d89de1fe8f05df877f4c1
 ```
+
+## FA Underlock Enforcement
+
+Each featured app must keep a minimum amount of CC in FA locks for its provider party. The minimum depends on the kind of featured app:
+
+| Kind of featured app | Minimum locked amount |
+|---|---|
+| Basic featured app | 5,000,000 CC |
+| Featured asset mover | 5,000,000 CC |
+| Featured asset | 25,000,000 CC |
+
+The locked amount is the sum of all FA locks with the provider as `lock-subject` and `lock-status=locked`, across all lock owners. Vesting locks and provisional FA locks do not count. SVs can change the minimums by vote.
+
+When the locked amount of a provider falls below its minimum, the featured app is underlocked:
+
+1. SV automation suspends its featured app right. A suspended right creates no featured app activity markers, and traffic-based app rewards do not count the provider as featured.
+2. If the provider locks enough CC again within the grace period, 7 days by default, SV automation lifts the suspension.
+3. Otherwise, SV automation archives the featured app right after the grace period, and the provider loses its featured app status.
+
+To fix an underlock, create or top up FA locks for the provider. Any party can lock CC for a provider. Enforcement never unlocks CC.
+
+Enforcement starts at a time that SVs set by vote, with the `cip-127/enable-featured-app-underlock-enforcement` switch-over time. Until then, featured apps are not suspended.
 
 ## Integrate Governance Locks
 
