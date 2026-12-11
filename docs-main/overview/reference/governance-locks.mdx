@@ -34,12 +34,12 @@ Two CIPs define locking requirements, and a third specifies how they are enforce
 | `provisional-fa-lock` | Proves that an applicant has sufficient funds before it applies for featured app status. | None: an unlock returns the CC to the lock owner immediately. |
 
 <Note>
-The vesting periods and the minimum lock amount are network configuration parameters. SVs can change them by vote. The values on this page are the defaults.
+The vesting periods and the minimum lock amount are network configuration parameters. SVs can change them by vote. A change applies to lock requests after a delay of about a day. The values on this page are the defaults.
 </Note>
 
 ### How Locked Funds Are Aggregated
 
-The amount that counts toward a locking requirement is the sum of all locks with the same `lock-subject` and `lock-kind`, and with `lock-status=locked`. The sum includes the locks of all lock owners, so several parties, wallets, or custodians can contribute to the same SV or featured app. Vesting locks do not count. Provisional FA locks are summed separately from FA locks, so they do not count toward the requirement of an existing featured app.
+The amount that counts toward a locking requirement is the sum of all locks with the same `lock-subject` and `lock-kind`, and with `lock-status=locked`. The sum includes the locks of all lock owners, so several parties, wallets, or custodians can contribute to the same SV or featured app. Vesting locks do not count. Provisional FA locks are summed separately from FA locks, and count only after SV automation converts them to FA locks.
 
 ## How Wallets Process and Display Governance Locks
 
@@ -134,7 +134,7 @@ To build the memo for an action:
 The `lock-subject` in every memo says whose locking requirement the lock counts toward. Its format depends on the lock kind.
 
 <Warning>
-Check the lock subject before you send a lock request. The Splice Daml code checks only that an SV name consists of letters, digits, and hyphens, and that an FA party is a party registered on the Global Synchronizer. A lock with a wrong subject is created and does not count toward your locking requirement. To recover the CC, you must unlock the lock and wait for the full vesting period.
+Check the lock subject before you send a lock request. The Splice Daml code checks only that an SV name consists of letters, digits, and hyphens, and that an FA party is a valid party ID. It does not check that the party exists. A lock with a wrong subject is created and does not count toward your locking requirement. To recover the CC, you must unlock the lock and wait for the full vesting period.
 </Warning>
 
 ### SV Locks
@@ -330,7 +330,7 @@ cip-127/memo:request=withdraw-vested-funds&vested-until-time=<time>&lock-kind=<l
 | Key | Value |
 |---|---|
 | `request` | `withdraw-vested-funds` |
-| `vested-until-time` | The time up to which vested CC is withdrawn, in ISO 8601 format in UTC. It must be in the past, and later than the time of any earlier withdrawal from the same lock. |
+| `vested-until-time` | The time up to which vested CC is withdrawn, in ISO 8601 format in UTC. It must be in the past, later than the vesting start, and later than the time of any earlier withdrawal from the same lock. |
 | `target-lock-owner` | The full party ID of the lock owner. Required when the lock has `vesting-controllers`. |
 | `lock-kind` | Copied from the **Description** of the vesting lock |
 | `lock-subject` | Copied from the **Description** of the vesting lock |
@@ -650,8 +650,8 @@ cip-127/memo:request=create-lock&lock-kind=provisional-fa-lock&lock-subject=exam
 
 A provisional FA lock works like an FA lock, with these differences:
 
-- It does not count toward the locking requirement of an existing featured app.
-- It will be automatically converted to an FA lock by SV automation once the featured app right for the subject is created.
+- It does not count toward a locking requirement until it is converted to an FA lock.
+- It will be automatically converted to an FA lock by SV automation once the subject has a featured app right, including a right that existed before the lock.
 - An unlock returns the CC to the lock owner immediately, without vesting. The unlock memo leaves out `vesting-start-time`.
 
 **Memo template for unlocking a provisional FA lock:**
@@ -709,7 +709,7 @@ We recommend that wallets list governance locks and their multi-step workflows (
 
 ### Explorers
 
-We recommend that explorers use the `/v2/updates` stream of the Scan API and the corresponding active contract set (ACS) endpoint as their data source. These endpoints do not serve interface views. Explorers should thus read the locksusing the underlying `Splice.GovernanceLock:GovernanceLock` template directly.
+We recommend that explorers use the `/v2/updates` stream of the Scan API and the corresponding active contract set (ACS) endpoint as their data source. These endpoints do not serve interface views. Explorers should thus read the locks using the underlying `Splice.GovernanceLock:GovernanceLock` template directly.
 
 We recommend explorer developers to consult the corresponding [Daml code](https://github.com/canton-network/splice/blob/main/daml/splice-amulet/daml/Splice/GovernanceLock.daml) to understand the structure.
 
@@ -735,6 +735,7 @@ This implementation differs from [CIP-0127](https://github.com/canton-foundation
 - **Vesting start time limit.** CIP-0127 limits the vesting start time to 24 hours ahead. With `unlock-controllers`, it can be up to 90 days ahead, so the other controllers have time to accept.
 - **Controllers of a transferred lock.** CIP-0127 lets the new owner set the controllers of the new lock when it accepts the transfer. Here, the current owner sets them in the `transfer-lock` memo.
 - **FA lock thresholds.** CIP-0127 uses one network-wide threshold with per-app overrides. Here, the threshold depends on the kind of featured app. See [FA Underlock Enforcement](#fa-underlock-enforcement).
+- **FA lock subject check.** CIP-0127 checks that the subject of an FA lock is a registered party on the Global Synchronizer. Here, it only checks that the subject is a valid party ID.
 
 ## Further Reading
 
