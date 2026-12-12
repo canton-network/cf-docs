@@ -181,11 +181,11 @@ Calling either the `prune` CLI command with `--prune-mode Force` or calling the 
 
 Both pruning approaches (CLI and SQL function) share the same behavior in terms of data deletion and changes:
 
-- Removes archived contracts and their associated create/archive events.
+- Removes inactive contracts and their associated activation/deactivation events.
 
 - Removes exercises and their corresponding exercise events.
 
-- Removes transactions that no longer reference active contracts.
+- Removes transactions and reassignments that no longer reference active contracts.
 
 They also provide the following guarantees:
 
@@ -308,7 +308,7 @@ This returns `NULL` if the database has never been pruned, or the offset of the 
 Pruning to an offset at or below the last pruned offset is a no-op and returns zeroed statistics.
 
 <Note>
-Query functions such as `archives()`, `exercises()`, and related summary functions automatically use the pruned
+Query functions such as `archives()`, `exercises()`, `activations()`, `deactivations()` and related summary functions automatically use the pruned
 offset as their default `from_offset` when available, avoiding unnecessary scans over pruned ranges.
 </Note>
 
@@ -358,14 +358,14 @@ The procedure:
   expectations by performing a dry run:
 
   ```sql
-  select * from validate_reset_offset("0000000000000a8000");
+  select * from validate_reset_offset(12345);
   ```
 
 - Implement the destructive changes of removing all transactions after the given offset and adjust internal metadata
   to allow PQS to resume processing from the supplied offset:
 
   ```sql
-  select * from reset_to_offset("0000000000000a8000");
+  select * from reset_to_offset(12345);
   ```
 
 - Re-enable access for PQS database users (`grant connect`)
@@ -444,13 +444,15 @@ select redact_exercise('<event_id>', '<redaction_id>');
 The `redaction_id` of a contract is exposed as a column in the following functions of the SQL API. The columns
 `payload` and `contract_key` for a redacted contract are `NULL`.
 
-- `creates(...)`
+- `activations(...)`
 
-- `archives(...)`
+- `deactivations(...)`
 
 - `active(...)`
 
 - `lookup_contract(...)`
+
+- `contracts(...)`
 
 The `redaction_id` of an exercise event is exposed as a column in the following functions of the SQL API. The
 columns `argument` and `result` for a redacted exercise are `NULL`:
@@ -649,7 +651,8 @@ Conceptual list of metrics (refer to actual metric names in the Prometheus outpu
 | Type | Name | Description |
 | --- | --- | --- |
 | gauge | `watermark_ix` | Current watermark index (transaction ordinal number for consistent reads) |
-| counter | `pipeline_events_total` | Processed ledger events |
+| counter | `pipeline_events_total` | Processed ledger events, each counted once regardless of interface views |
+| counter | `pipeline_contracts_per_template` | **New in PQS 3.8**. Processed contract activations and deactivations, counted once per template and interface view |
 | histogram | `jdbc_conn_use` | Latency of database connections usage |
 | histogram | `jdbc_conn_isvalid` | Latency of database connection validation |
 | histogram | `jdbc_conn_commit` | Latency of database connection commit |
@@ -690,7 +693,7 @@ Vendor-supplied Grafana dashboard for PQS can be downloaded from artifacts repos
 may want to refer to this as a starting point for your own.
 
 ```text
-grafana/v9.4.0/dashboard.json
+grafana/v9.5.0/dashboard.json
 grafana/v10.4.0/dashboard.json
 grafana/v11.0.0/dashboard.json
 ```
@@ -1255,6 +1258,8 @@ internal engine, if the error is designated as recoverable:
 
   - `UNEXPECTED_ERROR`
 
+  - `RAISE_EXCEPTION`
+
 - Daml packages (retries if):
 
   - A transaction references a Daml package that was not present when the pipeline started.
@@ -1540,6 +1545,10 @@ Please make sure you have configured your Participant Node to use authorization
 (see [Configure authorization service](/global-synchronizer/reference/security-configuration#configure-authorization-service)) and an authorization server to
 accept your client credentials for `grant_type=client_credentials` and `scope=daml_ledger_api`.
 
+<Warning>
+    Starting with Canton 3.8.0, the default participant configuration rejects scope-only tokens that do not include an audience.
+</Warning>
+
 #### Audience-based token
 
 For Audience-Based Tokens use the `--pipeline-oauth-parameters-audience` parameter:
@@ -1603,22 +1612,45 @@ It is important to keep in mind that a PQS database instance might contain data 
 extent, it is of paramount significance to ensure that queries are always scoped to the relevant parties, to avoid
 data leaks:
 
-```sql
--- partyA needs to be signatory on the contract
-select * from active() where signatories @> '{partyA}';
+<Tabs>
+  <Tab title="PQS 3.8 and later">
+    ```sql
+     -- partyA needs to be signatory on the contract
+     select * from active() where signatories @> '{partyA}';
 
--- partyB needs to be observer on the contract
-select * from active() where observers @> '{partyB}';
+     -- partyB needs to be observer on the contract
+     select * from active() where observers @> '{partyB}';
 
--- partyC can be either signatory or observer on the contract
-select a.* from active() a where a.stakeholders @> '{partyC}';
--- `stakeholders` is really a function which can be called like a "virtual" column
-select a.* from active() a where stakeholders(a) @> '{partyC}';
-select a.* from active() a where stakeholders(a.*) @> '{partyC}';
+     -- partyC can be either signatory or observer on the contract
+     select a.* from active() a where a.stakeholders @> '{partyC}';
+     -- `stakeholders` is really a function which can be called like a "virtual" column
+     select a.* from active() a where stakeholders(a) @> '{partyC}';
+     select a.* from active() a where stakeholders(a.*) @> '{partyC}';
 
--- partyD needs to be witness on the divulgence
-select * from creates() where divulged_only and witnesses @> '{partyD}';
-```
+     -- partyD needs to be witness on the divulgence
+     select * from contracts() where divulged_only and witnesses @> '{partyD}';
+     ```
+  </Tab>
+
+  <Tab title="PQS 3.7 and earlier">
+    ```sql
+     -- partyA needs to be signatory on the contract
+     select * from active() where signatories @> '{partyA}';
+
+     -- partyB needs to be observer on the contract
+     select * from active() where observers @> '{partyB}';
+
+     -- partyC can be either signatory or observer on the contract
+     select a.* from active() a where a.stakeholders @> '{partyC}';
+     -- `stakeholders` is really a function which can be called like a "virtual" column
+     select a.* from active() a where stakeholders(a) @> '{partyC}';
+     select a.* from active() a where stakeholders(a.*) @> '{partyC}';
+
+     -- partyD needs to be witness on the divulgence
+     select * from creates() where divulged_only and witnesses @> '{partyD}';
+     ```
+  </Tab>
+</Tabs>
 
 #### Token expiry
 
