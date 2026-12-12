@@ -17,8 +17,8 @@ OUTPUT_PATH = (
     REPO_ROOT / "docs-main" / "snippets" / "generated" / "canton-topology-proto-link.mdx"
 )
 CANTON_RELEASE_REPO = "digital-asset/canton"
-CANTON_LATEST_RELEASE_URL = (
-    f"https://api.github.com/repos/{CANTON_RELEASE_REPO}/releases/latest"
+CANTON_RELEASES_URL = (
+    f"https://api.github.com/repos/{CANTON_RELEASE_REPO}/releases?per_page=100"
 )
 TOPOLOGY_PROTO_PATH = (
     "community/base/src/main/protobuf/com/digitalasset/canton/protocol/v30/topology.proto"
@@ -57,17 +57,23 @@ def parse_canton_version(tag_or_version: str) -> str:
 
 
 def fetch_latest_stable_canton_version(timeout: float) -> str:
-    data = fetch_json(CANTON_LATEST_RELEASE_URL, timeout)
-    if not isinstance(data, dict):
-        raise RuntimeError(f"Expected release object from {CANTON_LATEST_RELEASE_URL}")
-    if data.get("prerelease") or data.get("draft"):
-        raise RuntimeError(
-            f"Latest GitHub release at {CANTON_LATEST_RELEASE_URL} is not a stable release"
-        )
-    tag_name = data.get("tag_name")
-    if not isinstance(tag_name, str) or not tag_name:
-        raise RuntimeError(f"Missing tag_name from {CANTON_LATEST_RELEASE_URL}")
-    return parse_canton_version(tag_name)
+    # `releases/latest` can return an unflagged release candidate (v3.8.0-rc2),
+    # so pick the highest stable tag from the newest releases instead.
+    data = fetch_json(CANTON_RELEASES_URL, timeout)
+    if not isinstance(data, list):
+        raise RuntimeError(f"Expected release list from {CANTON_RELEASES_URL}")
+    versions: list[tuple[int, int, int]] = []
+    for release in data:
+        if not isinstance(release, dict) or release.get("prerelease") or release.get("draft"):
+            continue
+        tag_name = release.get("tag_name")
+        match = STABLE_TAG_RE.fullmatch(tag_name) if isinstance(tag_name, str) else None
+        if match:
+            major, minor, patch = (int(part) for part in match.group("version").split("."))
+            versions.append((major, minor, patch))
+    if not versions:
+        raise RuntimeError(f"No stable Canton release found at {CANTON_RELEASES_URL}")
+    return ".".join(str(part) for part in max(versions))
 
 
 def release_line_branch(canton_version: str) -> str:

@@ -21,6 +21,7 @@ from typing import Any, TypedDict, cast
 import urllib.parse
 import urllib.request
 
+from canton_release_reference import latest_patch_tags_by_release_line
 from docs_env import ensure_repo_direnv
 from canton_console_rst import (
     convert_generated_console_rst,
@@ -115,12 +116,14 @@ def github_api_json(path: str) -> Any:
 
 
 def resolve_release_asset(*, release_repo: str, tag: str | None) -> ReleaseAsset:
-    api_path = (
+    # `releases/latest` can return an unflagged release candidate (v3.8.0-rc2).
+    if not tag:
+        tag = latest_patch_tags_by_release_line(
+            release_repo=release_repo, line_count=1, fetch_json=github_api_json
+        )[0]
+    payload = github_api_json(
         f"repos/{release_repo}/releases/tags/{urllib.parse.quote(tag, safe='')}"
-        if tag
-        else f"repos/{release_repo}/releases/latest"
     )
-    payload = github_api_json(api_path)
     if not isinstance(payload, dict):
         raise ValueError(f"Expected GitHub release object for {release_repo}")
 
