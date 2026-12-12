@@ -355,6 +355,100 @@ This allows implementation of [Delivery versus Payment (DVP) Transfer Workflows]
 
 {/* COPIED_END */}
 
+## Burning CC with a token standard transfer
+
+Starting from `splice-amulet-0.1.26` (part of Splice 0.11.0), Canton Coin (CC) holders can burn CC using a token standard (V1 or V2) transfer to the burn account (see [CIP-0112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md#4321-special-account-identifiers-for-mint-and-burn)).
+
+Whether and how burning is supported is specific to each token.
+
+<Note>
+  The super validators (SVs) must have voted in `splice-amulet-0.1.26`, and the sender's validator must run Splice 0.11.0 or later.
+</Note>
+
+<Warning>
+  A burn cannot be undone. Double-check the receiver and memo before submitting.
+  If unsure, consider burning a small amount first.
+</Warning>
+
+To burn CC, exercise `TransferFactory_Transfer` as described in [Executing a factory choice](#executing-a-factory-choice), with the amount of CC to burn and the receiver specified below.
+
+The sender must be a basic account. For V2, set `actors` to the singleton list containing the sender's owner party.
+
+### Token Standard V2
+
+Set `transfer.receiver` to the burn account:
+
+```json
+{
+  "owner": null,
+  "provider": null,
+  "id": "cip-112/burn"
+}
+```
+
+Do not include `cip-112/sender.id`, `cip-112/sender.provider`, `cip-112/receiver.id`, or `cip-112/receiver.provider` in `transfer.meta`.
+
+### Token Standard V1
+
+Set `transfer.receiver` to the burn address:
+
+```text
+cip-112_no-owner::1220000000000000000000000000000000000000000000000000000000000000abcd
+```
+
+Set `cip-112/receiver.id` in `transfer.meta` to `cip-112/burn`:
+
+```json
+{
+  "values": {
+    "cip-112/receiver.id": "cip-112/burn"
+  }
+}
+```
+
+Do not set `cip-112/receiver.provider`, `cip-112/sender.id`, or `cip-112/sender.provider`.
+
+The burn address is a fixed party ID whose fingerprint does not correspond to any private key.
+
+### Memo compatibility mode
+
+Wallets that only support setting a receiver party, an amount, and a memo can burn CC by sending a transfer to the burn address above with exactly this memo:
+
+```text
+cip-112/memo:receiver.id=cip-112/burn
+```
+
+The memo is case-sensitive and must not contain extra characters.
+
+For V2, use a basic account with the burn address as its `owner`, no `provider`, and an empty `id`.
+For V1, you do not need to set `cip-112/receiver.id`.
+
+The memo must be set as the `splice.lfdecentralizedtrust.org/reason` value in `transfer.meta`.
+In Splice Portfolio, enter it in the **Description** field.
+
+When addressing the burn account explicitly, the memo is optional and must not start with `cip-<number>/memo` (case-insensitive) or `splice/memo`, except for the burn memo above.
+
+The burn address cannot hold CC. Transfers to it that do not specify a valid burn are rejected.
+
+### Transfer result
+
+The transfer completes in one step, without receiver authorization.
+It returns `TransferInstructionResult_Completed` with an empty `receiverHoldingCids` and creates no reward coupons.
+Any change is returned to the sender in `senderChangeCids`.
+
+The registry reports `transferKind = offer`, but no acceptance step is required.
+
+The result metadata includes:
+
+- `splice.lfdecentralizedtrust.org/burned`: the amount of CC burned, which equals the transfer amount.
+- `splice.lfdecentralizedtrust.org/reason`: the specified memo, or `cip-112/memo:receiver.id=cip-112/burn` if no memo was provided.
+- `splice.lfdecentralizedtrust.org/tx-kind`: `burn` for V1 and `transfer` for V2.
+
+No transfer fee is charged. For V2 transfers, use the `burned` metadata value or the V2 event log to identify burns rather than relying on `tx-kind`.
+
+In the [V2 transaction history](#parsing-the-history-v2), the burn is represented by a self-transfer that splits off the amount to burn, followed by a transfer leg with `transferLegId = burn`, `side = SenderSide`, and `otherside` set to the burn account.
+No holdings or events are created for the burn account itself.
+
 ## Common pitfall: unresolved registry token packages
 
 Your validator must have a registry token's DAR packages installed before it can interpret contracts and transactions involving that token. This is separate from having the Wallet SDK or CLI code that talks to the registry's off-ledger API. If a transfer involving a registry-issued token fails to resolve with an error like `UNRESOLVED_PACKAGE_NAME`, check that the relevant DARs are uploaded and vetted on your validator.
