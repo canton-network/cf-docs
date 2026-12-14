@@ -28,10 +28,13 @@ The synchronizer admits only participants its owner has permissioned. For backgr
 
 4. Send the validator the URL of the sequencer's public API.
 
-Once the participant has connected, read its traffic on the sequencer. The sequencer reports no traffic state for a participant that has not connected yet:
+Read the participant's traffic on the sequencer. Before the participant has connected, the sequencer reports its traffic state only with `includeOnboardingMembers = true`, which lets you check that the limit is set before you send the URL:
 
 ```scala
-sequencer.traffic_control.traffic_state_of_members(Seq(ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID")))
+sequencer.traffic_control.traffic_state_of_members(
+  Seq(ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID")),
+  includeOnboardingMembers = true,
+)
 ```
 
 `extraTrafficPurchased` is the participant's limit, 9223372036854775807 for unlimited traffic, and `extraTrafficConsumed` is the traffic it has used.
@@ -92,13 +95,13 @@ For example, for November 2026:
 ./traffic-report.sh 2026-11-01T00:00:00Z 2026-12-01T00:00:00Z > traffic-report.json
 ```
 
-If one request fails, the script prints the app's error and writes nothing. The app refuses a range, and says which range to request instead, when:
+If one request fails, the script prints the app's error and writes nothing. The app refuses a range with HTTP status 400, and says which range to request instead, when:
 
-- an interval of the range is not over yet;
+- an interval of the range is not over yet, or the sequencer has not sequenced past its end yet;
 - the sequencer no longer keeps the start of the range, which is the case for intervals older than the retention period once you [prune the sequencer](#prune-the-sequencer);
 - the range starts before the [upgrade](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades) to the sequencer the app runs on. That sequencer does not have the traffic history from before the upgrade.
 
-A participant that leaves the synchronizer during an interval is not counted in that interval.
+A participant that leaves the synchronizer is counted up to when it left.
 
 ## Prune the sequencer
 

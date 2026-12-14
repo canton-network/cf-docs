@@ -5,6 +5,8 @@ description: "Deploy a dedicated synchronizer whose traffic a paymaster pays for
 
 The operator of a dedicated synchronizer is the organization that runs it and gives its members traffic. On a registered dedicated synchronizer, every member has unlimited traffic, and a [paymaster pays for it with Canton Coin](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-traffic). This page deploys a dedicated synchronizer with the Splice Helm charts and registers it with the SVs. For day-to-day tasks, see [Dedicated Synchronizer Operations](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations); for upgrades, see [Dedicated Synchronizer Upgrades](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades).
 
+This page needs Splice 0.11.2 or later, which adds the `splice-sync-operator` chart and the `splice-global-domain` chart's BFT peer settings. For a dedicated synchronizer that you run without a paymaster or the sync operator app, configured node by node, see [Deploying a Dedicated Synchronizer](/global-synchronizer/extension-synchronizers/deployment).
+
 ## Components
 
 The operator runs:
@@ -39,13 +41,13 @@ The sync operator app does not create the synchronizer. It serves the synchroniz
 ## Before you start
 
 - Create a namespace for the synchronizer, for example with `kubectl create ns dedicated-sync`. This page installs everything into it.
-- Provision a PostgreSQL instance for the synchronizer's nodes and the sync operator app, prepared as in [Preparing the target instance](/global-synchronizer/production-operations/validator-postgres-migration#preparing-the-target-instance): a `cnadmin` user with the `CREATEDB` privilege and an empty `cantonnet` database. The charts create the databases they need. Do not use the `splice-postgres` chart for it; that chart is deprecated.
+- Provision a PostgreSQL instance for the synchronizer's nodes and the sync operator app, prepared as in [Preparing the target instance](/global-synchronizer/production-operations/validator-postgres-migration#preparing-the-target-instance): a `cnadmin` user with the `CREATEDB` privilege and an empty `cantonnet` database. The charts create the databases they need.
 - Know the party that pays for the synchronizer's traffic, the paymaster. You send its party ID to the SVs when you [register the synchronizer](#register-the-synchronizer).
 - Have an OIDC provider that exposes a JWK Set document, as in a validator's [OIDC Provider Requirements](/global-synchronizer/deployment/validator-kubernetes#oidc-provider-requirements), and choose an audience for the sync operator app's API, for example `https://sync-operator.example.com/api`. The app only checks tokens, so it needs no client ID or secret of its own.
 - Export these for the commands below:
 
 ```bash
-export CHART_VERSION=...                # the Splice release
+export CHART_VERSION=...                # the Splice release, 0.11.2 or later
 export SYNC_POSTGRES_PASSWORD=...       # cnadmin's password on the synchronizer's PostgreSQL
 ```
 
@@ -73,7 +75,6 @@ sequencer:
     secretName: dedicated-sync-pg-secret
     databaseName: sequencer_0
   driver:
-    type: "cantonbft"
     externalAddress: "dedicated-sync-0-sequencer"
     externalPort: 5010
     persistence:
@@ -140,7 +141,7 @@ canton {
 }
 ```
 
-Then run the following. It bootstraps the synchronizer on protocol version 37 with the sequencer as its owner, restricts onboarding to participants you permission, and turns on traffic management with no base traffic. The sync operator app requires all three:
+Then run the following. It bootstraps the synchronizer on protocol version 38 with the sequencer as its owner, restricts onboarding to participants you permission, and turns on traffic management with no base traffic. The sync operator app requires all three:
 
 ```scala
 val synchronizerId = bootstrap.synchronizer(
@@ -149,7 +150,7 @@ val synchronizerId = bootstrap.synchronizer(
   mediators = Seq(mediator),
   synchronizerOwners = Seq(sequencer),
   synchronizerThreshold = PositiveInt.one,
-  staticSynchronizerParameters = StaticSynchronizerParameters.defaults(ProtocolVersion.v37),
+  staticSynchronizerParameters = StaticSynchronizerParameters.defaults(ProtocolVersion.v38),
 ).logical
 
 sequencer.topology.synchronizer_parameters.propose_update(
@@ -232,7 +233,7 @@ Next, [admit validators](/global-synchronizer/extension-synchronizers/dedicated-
 
 ## Run the synchronizer on several nodes
 
-For fault tolerance, run the synchronizer on several sequencer and mediator nodes, as a [decentralized synchronizer](/global-synchronizer/extension-synchronizers/synchronizer-operations#set-up-a-decentralized-synchronizer). The tested layout has four nodes:
+For fault tolerance, run the synchronizer on several sequencer and mediator nodes, as a [decentralized synchronizer](/global-synchronizer/extension-synchronizers/synchronizer-operations#set-up-a-decentralized-synchronizer). The layout that Splice's tests cover has four nodes:
 
 - Every sequencer lists the other three as peers of its BFT orderer.
 - All four sequencers own the synchronizer, and three of them must sign each topology change.
@@ -251,7 +252,7 @@ val n = 1
 1. **Agree on the parameters.** One operator writes the static synchronizer parameters to a file and sends it to the others:
 
    ```scala
-   StaticSynchronizerParameters.defaults(ProtocolVersion.v37).writeToFile("params.proto")
+   StaticSynchronizerParameters.defaults(ProtocolVersion.v38).writeToFile("params.proto")
    ```
 
 2. **Share the identities.** Every operator exports the identities of its sequencer and mediator, and sends both files to the others:
@@ -355,7 +356,6 @@ With the charts:
   ```yaml
   sequencer:
     driver:
-      type: "cantonbft"
       externalAddress: "sequencer-p2p-a.dedicated.example.com"
       externalPort: 443
       peerEndpoints:

@@ -5,12 +5,14 @@ description: "Join a registered dedicated synchronizer and pay for its traffic w
 
 On a registered dedicated synchronizer, members do not buy traffic. The synchronizer's operator gives every member unlimited traffic, and one party, the paymaster, pays for the traffic the synchronizer uses with Canton Coin (CC) on the Global Synchronizer. This page explains how that works, how a validator joins such a synchronizer and how the paymaster pays. To run such a synchronizer, see [Dedicated Synchronizer Helm Deployment](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-deployment).
 
+The registration and the paymaster's purchases are part of Splice 0.11.0 and later, as described in [CIP-0132](https://github.com/canton-foundation/cips/blob/main/cip-0132/cip-0132.md). The sync operator app, the traffic report and the validator's `sequencers` and `rollForwardLsu` settings below need Splice 0.11.2 or later.
+
 ## How it works
 
 1. **Registration.** The Super Validators (SVs) register the dedicated synchronizer by a governance vote. The vote creates a `DedicatedSynchronizer` contract on the Global Synchronizer that binds the synchronizer ID to the paymaster's party and sets the highest activity weights for its purchases.
 2. **Unlimited traffic.** The operator's sync operator app gives every participant the operator has admitted, and the synchronizer's mediators, unlimited traffic on the dedicated synchronizer's sequencer.
 3. **Use.** Participants submit transactions on the dedicated synchronizer, and the sequencer records the traffic each of them consumes.
-4. **Payment.** The paymaster pays for the consumed traffic. The purchase is a Global Synchronizer transaction that burns CC like any other [traffic purchase](/global-synchronizer/deployment/synchronizer-traffic), with the registration attached. The `MemberTraffic` contract that records it names the synchronizer and no member, and the purchase records [app and asset activity](#activity-weights) for the paymaster.
+4. **Payment.** The paymaster pays for the consumed traffic. The purchase is a Global Synchronizer transaction that burns CC like any other [traffic purchase](/global-synchronizer/deployment/synchronizer-traffic), with the registration attached. The `MemberTraffic` contract that records it names the synchronizer and no member, and the purchase records [app and asset activity](#activity-weights) for the paymaster on the ledger.
 
 ```mermaid
 sequenceDiagram
@@ -78,7 +80,7 @@ The operator admits only participants it has permissioned, and gives each of the
            - "https://sequencer-d.dedicated.example.com"
    ```
 
-   The participant then connects to all of them, with the thresholds a validator uses for the Global Synchronizer's sequencers: with four sequencers, it accepts what two of them agree on. To require a different number, set `threshold` next to `urls`. It cannot be higher than the number of URLs.
+   The participant then uses the thresholds a validator uses for the Global Synchronizer's sequencers. With `n` sequencers, of which up to `f = ⌊(n − 1) / 3⌋` may be faulty, it accepts what `f + 1` of them agree on and keeps connections to `f` more than that. With four sequencers, it accepts what two of them agree on and keeps connections to three. To require a different number of agreeing sequencers, set `threshold` next to `urls`. It cannot be higher than the number of URLs.
 
    The validator app connects the participant to every synchronizer in this list as part of starting up, and does not start if one of them refuses the participant. Add the synchronizer only after the operator has admitted your participant.
 
@@ -100,7 +102,7 @@ extraDomains:
     url: "https://sequencer-2.dedicated.example.com"
     rollForwardLsu:
       newPhysicalSynchronizerSerial: 2
-      newPhysicalSynchronizerProtocolVersion: 37
+      newPhysicalSynchronizerProtocolVersion: 38
 ```
 
 In the validator app's configuration, the block is `roll-forward-lsu`:
@@ -111,7 +113,7 @@ canton.validator-apps.validator_backend.domains.extra = [{
   url = "https://sequencer-2.dedicated.example.com"
   roll-forward-lsu {
     new-physical-synchronizer-serial = 2
-    new-physical-synchronizer-protocol-version = "37"
+    new-physical-synchronizer-protocol-version = "38"
   }
 }]
 ```
@@ -165,7 +167,11 @@ The paymaster is an observer of the `DedicatedSynchronizer` contract, so it read
 
 ### Activity weights
 
-A purchase records app activity and asset activity for the paymaster, in bytes: the purchased traffic times the purchase's app activity weight and its asset activity weight, each rounded down. Under CIP-0104, on which [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) are based, this activity counts toward rewards in a round only if the paymaster is a featured app provider, for app activity, or a featured asset provider, for asset activity, when the round starts.
+A purchase records app activity and asset activity for the paymaster, in bytes: the purchased traffic times the purchase's app activity weight and its asset activity weight, each rounded down. It records them through the `ActivityRecorder` of the [CIP-0104 app activity recording extension hook](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#app-activity-recording-extension-hook).
+
+<Note>
+Recorded activity does not earn rewards yet. Its integration with [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) is pending a future release.
+</Note>
 
 Each weight is at least 0. A purchase that leaves a weight out gets the maximum that the SVs set in the registration, and a weight above that maximum counts as the maximum. A purchase whose weights are both 0 records no activity.
 
