@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -18,6 +18,10 @@ from urllib.request import Request, urlopen
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REPO_CONFIG_OUTPUT = REPO_ROOT / "config" / "repo-version-config.json"
 HELPER_SCRIPT = REPO_ROOT / "scripts" / "helpers" / "updateVersionDashboardData.js"
+SV_CALENDAR_URL = "https://sv-cal.canton.foundation/"
+SV_SCHEDULE_JSON_URL = "https://sv-cal.canton.foundation/schedule.json"
+ADOPTS_PROTOCOL_RE = re.compile(r"Adopts protocol version\s+(\d+)", re.IGNORECASE)
+LSU_EVENT_TYPE = "Protocol Upgrades (LSU)"
 
 NETWORK_ORDER = ["mainnet", "testnet", "devnet"]
 RENDERED_REPOSITORY_ORDER = [
@@ -35,19 +39,16 @@ NETWORKS = {
     "mainnet": {
         "display_name": "MainNet",
         "info_url": "https://docs.global.canton.network.sync.global/info",
-        "index_url": "https://docs.global.canton.network.sync.global/index.html",
         "endpoint": "scan.sv-1.global.canton.network.sync.global",
     },
     "testnet": {
         "display_name": "TestNet",
         "info_url": "https://docs.test.global.canton.network.sync.global/info",
-        "index_url": "https://docs.test.global.canton.network.sync.global/index.html",
         "endpoint": "scan.sv-1.test.global.canton.network.sync.global",
     },
     "devnet": {
         "display_name": "DevNet",
         "info_url": "https://docs.dev.global.canton.network.sync.global/info",
-        "index_url": "https://docs.dev.global.canton.network.sync.global/index.html",
         "endpoint": "scan.sv-1.dev.global.canton.network.sync.global",
     },
 }
@@ -96,10 +97,9 @@ PQS_IMAGE_REPOSITORY = (
 PQS_SCRIBE_COMPONENT_REPOSITORY = (
     "europe-docker.pkg.dev/da-images/public/components/scribe"
 )
-PQS_SCRIBE_RELEASE_LINE_TAG = "3.5"
-PQS_SCRIBE_MANIFEST_URL = (
-    "https://europe-docker.pkg.dev/v2/da-images/public/components/"
-    f"scribe/manifests/{PQS_SCRIBE_RELEASE_LINE_TAG}"
+# Scribe publishes one floating major.minor tag per Canton release line.
+PQS_SCRIBE_MANIFEST_BASE_URL = (
+    "https://europe-docker.pkg.dev/v2/da-images/public/components/scribe/manifests"
 )
 OCI_MANIFEST_ACCEPT = ", ".join(
     [
@@ -110,6 +110,8 @@ OCI_MANIFEST_ACCEPT = ", ".join(
     ]
 )
 STABLE_SEMVER_RE = re.compile(r"\d+\.\d+\.\d+")
+# Leading major.minor of any Canton version string, including snapshot and rc builds.
+RELEASE_LINE_RE = re.compile(r"(?P<major>\d+)\.(?P<minor>\d+)(?:[.\-+].*)?")
 USER_AGENT = "cf-docs-version-dashboard-generator"
 
 
@@ -159,9 +161,216 @@ def request_url(url: str, timeout: float):
     return urlopen(request, timeout=timeout)
 
 
-def fetch_json(url: str, timeout: float) -> dict:
+def fetch_json_any(url: str, timeout: float) -> Any:
     with request_url(url, timeout) as response:
         return json.load(response)
+
+
+def fetch_json(url: str, timeout: float) -> Any:
+    """Fetch JSON from a URL. Callers may receive an object or array."""
+    return fetch_json_any(url, timeout)
+
+
+def dso_url_for_info(info_url: str) -> str:
+    return f"{info_url.rsplit('/', 1)[0]}/dso"
+
+
+def parse_iso_datetime(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def parse_schedule_date(value: str | None) -> date | None:
+    if not value:
+        return None
+    text = value.strip()
+    for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def fetch_schedule_events(timeout: float) -> list[dict[str, Any]]:
+    payload = fetch_json_any(SV_SCHEDULE_JSON_URL, timeout)
+    if isinstance(payload, list):
+        return [event for event in payload if isinstance(event, dict)]
+    if isinstance(payload, dict):
+        for key in ("events", "items", "schedule"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return [event for event in value if isinstance(event, dict)]
+    raise RuntimeError(f"Unexpected schedule.json shape from {SV_SCHEDULE_JSON_URL}")
+
+
+def is_lsu_upgrade_event(event: dict[str, Any]) -> bool:
+    title = str(event.get("title") or "")
+    return (
+        event.get("type") == LSU_EVENT_TYPE
+        and "Logical Synchronizer Upgrade" in title
+        and "Topology Freeze" not in title
+    )
+
+
+def lsu_event_summary(event: dict[str, Any]) -> dict[str, str]:
+    summary = {
+        "date": str(parse_schedule_date(str(event.get("start") or "")) or ""),
+        "title": str(event.get("title") or ""),
+    }
+    description = str(event.get("description") or "").strip()
+    if description:
+        summary["description"] = description
+    status = str(event.get("status") or "").strip()
+    if status:
+        summary["status"] = status
+    return summary
+
+
+def select_lsu_dates(
+    events: list[dict[str, Any]],
+    network_display_name: str,
+    *,
+    today: date | None = None,
+) -> dict[str, dict[str, str] | None]:
+    today = today or datetime.now(timezone.utc).date()
+    dated: list[tuple[date, dict[str, Any]]] = []
+    for event in events:
+        if not is_lsu_upgrade_event(event):
+            continue
+        if str(event.get("network") or "") != network_display_name:
+            continue
+        event_date = parse_schedule_date(str(event.get("start") or ""))
+        if event_date is None:
+            continue
+        dated.append((event_date, event))
+    past = sorted((item for item in dated if item[0] <= today), key=lambda item: item[0])
+    future = sorted((item for item in dated if item[0] > today), key=lambda item: item[0])
+    return {
+        "latest": lsu_event_summary(past[-1][1]) if past else None,
+        "next": lsu_event_summary(future[0][1]) if future else None,
+    }
+
+
+def extract_dso_config(dso_payload: dict[str, Any]) -> dict[str, Any]:
+    payload = (
+        ((dso_payload.get("dso_rules") or {}).get("contract") or {}).get("payload") or {}
+    )
+    config = payload.get("config") or {}
+    return config if isinstance(config, dict) else {}
+
+
+def extract_synchronizer_id(dso_payload: dict[str, Any]) -> str:
+    config = extract_dso_config(dso_payload)
+    decentralized = config.get("decentralizedSynchronizer") or {}
+    if isinstance(decentralized, dict):
+        for key in ("activeSynchronizerId", "lastSynchronizerId"):
+            value = decentralized.get(key)
+            if value:
+                return str(value)
+    domain_id = (dso_payload.get("amulet_rules") or {}).get("domain_id")
+    if domain_id:
+        return str(domain_id)
+    raise RuntimeError("Could not find synchronizer ID in /dso payload")
+
+
+def protocol_from_past_lsu_events(
+    events: list[dict[str, Any]],
+    network_display_name: str,
+    *,
+    today: date | None = None,
+) -> str | None:
+    today = today or datetime.now(timezone.utc).date()
+    past: list[tuple[date, dict[str, Any]]] = []
+    for event in events:
+        if not is_lsu_upgrade_event(event):
+            continue
+        if str(event.get("network") or "") != network_display_name:
+            continue
+        event_date = parse_schedule_date(str(event.get("start") or ""))
+        if event_date is None or event_date > today:
+            continue
+        past.append((event_date, event))
+    for _, event in sorted(past, key=lambda item: item[0], reverse=True):
+        match = ADOPTS_PROTOCOL_RE.search(str(event.get("description") or ""))
+        if match:
+            return match.group(1)
+    return None
+
+
+def resolve_protocol_version(
+    dso_payload: dict[str, Any],
+    serial_id: str,
+    schedule_events: list[dict[str, Any]],
+    network_display_name: str,
+    *,
+    now: datetime | None = None,
+) -> str | None:
+    now = now or datetime.now(timezone.utc)
+    config = extract_dso_config(dso_payload)
+    next_lsu = config.get("nextScheduledLogicalSynchronizerUpgrade")
+    if isinstance(next_lsu, dict):
+        new_serial = str(next_lsu.get("newPhysicalSynchronizerSerial") or "")
+        protocol = next_lsu.get("newPhysicalSynchronizerProtocolVersion")
+        upgrade_time = parse_iso_datetime(
+            str(next_lsu.get("upgradeTime")) if next_lsu.get("upgradeTime") else None
+        )
+        if (
+            new_serial == str(serial_id)
+            and protocol is not None
+            and upgrade_time is not None
+            and upgrade_time <= now
+        ):
+            return str(protocol)
+    return protocol_from_past_lsu_events(
+        schedule_events,
+        network_display_name,
+        today=now.date(),
+    )
+
+
+def merge_network_advanced(
+    *,
+    release_version: str,
+    observed: dict[str, str],
+    synchronizer_id: str | None,
+    protocol_version: str | None,
+    lsu: dict[str, dict[str, str] | None] | None,
+    existing_advanced: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    existing = dict(existing_advanced or {})
+    existing_lsu = existing.get("lsu") if isinstance(existing.get("lsu"), dict) else {}
+    if lsu is not None:
+        resolved_lsu = {
+            "latest": lsu.get("latest"),
+            "next": lsu.get("next"),
+        }
+    else:
+        resolved_lsu = {
+            "latest": existing_lsu.get("latest"),
+            "next": existing_lsu.get("next"),
+        }
+    return {
+        "releaseUrl": updated_release_url(release_version),
+        "serialId": observed["serialId"],
+        "migrationId": observed["migrationId"],
+        "synchronizerId": synchronizer_id or existing.get("synchronizerId"),
+        "protocolVersion": protocol_version
+        if protocol_version is not None
+        else existing.get("protocolVersion"),
+        "lsu": resolved_lsu,
+        "calendarUrl": SV_CALENDAR_URL,
+    }
 
 
 def fetch_manifest_json(url: str, timeout: float) -> dict:
@@ -170,11 +379,6 @@ def fetch_manifest_json(url: str, timeout: float) -> dict:
     request = Request(url, headers=headers)
     with urlopen(request, timeout=timeout) as response:
         return json.load(response)
-
-
-def fetch_text(url: str, timeout: float) -> str:
-    with request_url(url, timeout) as response:
-        return response.read().decode("utf-8", "replace")
 
 
 def fetch_npm_latest(package_name: str, timeout: float) -> str:
@@ -344,66 +548,104 @@ def fetch_latest_wallet_gateway_version(timeout: float) -> str:
     return latest_stable_version(versions, WALLET_GATEWAY_RELEASES_URL)
 
 
-def previous_stable_pqs_version(existing_config: dict) -> str:
-    versions = [
-        existing_repo_version(existing_config, "pqs", network_key)
-        for network_key in NETWORK_ORDER
-    ]
-    return latest_stable_version(versions, "existing PQS dashboard config")
+def scribe_release_line_tag(canton_version: str) -> str:
+    """Scribe tracks Canton release lines, so the floating tag is Canton's major.minor.
+
+    Snapshot and rc Canton versions map to their line too, so a network that moves to
+    3.7 or 4.0 before Scribe publishes that tag reads the new line as soon as it exists
+    and keeps its previous value until then.
+    """
+    match = RELEASE_LINE_RE.fullmatch(canton_version)
+    if not match:
+        raise RuntimeError(
+            f"Cannot derive Scribe release-line tag from Canton version {canton_version!r}"
+        )
+    return f"{match.group('major')}.{match.group('minor')}"
+
+
+def pqs_scribe_manifest_url(release_line_tag: str) -> str:
+    return f"{PQS_SCRIBE_MANIFEST_BASE_URL}/{release_line_tag}"
+
+
+def previous_stable_pqs_version(existing_config: dict, network_key: str) -> str:
+    """The network's previous stable PQS value, else the newest stable value on any network."""
+    own_version = existing_repo_version(existing_config, "pqs", network_key)
+    if STABLE_SEMVER_RE.fullmatch(own_version):
+        return own_version
+    versions = [existing_repo_version(existing_config, "pqs", key) for key in NETWORK_ORDER]
+    try:
+        return latest_stable_version(versions, "existing PQS dashboard config")
+    except RuntimeError:
+        return ""
 
 
 def fetch_pqs_version_from_scribe_component(
+    release_line_tag: str,
     timeout: float,
     *,
     previous_stable_version: str,
 ) -> str:
-    data = fetch_manifest_json(PQS_SCRIBE_MANIFEST_URL, timeout)
+    url = pqs_scribe_manifest_url(release_line_tag)
+    data = fetch_manifest_json(url, timeout)
     annotations = data.get("annotations", {})
     if not isinstance(annotations, dict):
-        raise RuntimeError(f"Expected manifest annotations from {PQS_SCRIBE_MANIFEST_URL}")
+        raise RuntimeError(f"Expected manifest annotations from {url}")
     version = str(
         annotations.get("org.opencontainers.image.version")
         or annotations.get("com.digitalasset.version")
         or ""
     )
     if not version:
-        raise RuntimeError(f"Missing Scribe image version annotation in {PQS_SCRIBE_MANIFEST_URL}")
+        raise RuntimeError(f"Missing Scribe image version annotation in {url}")
     if STABLE_SEMVER_RE.fullmatch(version):
         return version
+    if not previous_stable_version:
+        raise RuntimeError(
+            f"{url} resolves to prerelease {version} and no previous stable dashboard "
+            "value is available to preserve"
+        )
     return previous_stable_version
 
 
-def clean_html_text(value: str) -> str:
-    value = re.sub(r"<.*?>", "", value)
-    return " ".join(html.unescape(value).split())
+def collect_pqs_versions(
+    timeout: float,
+    existing_config: dict,
+    networks: dict[str, dict],
+) -> dict[str, dict[str, str]]:
+    """Read each network's PQS version from the Scribe release line matching its Canton version."""
+    pqs_versions: dict[str, dict[str, str]] = {}
+    for network_key in NETWORK_ORDER:
+        previous_version = previous_stable_pqs_version(existing_config, network_key)
+        canton_version = str(networks[network_key].get("cantonVersion") or "")
+        try:
+            release_line_tag = scribe_release_line_tag(canton_version)
+            version = fetch_pqs_version_from_scribe_component(
+                release_line_tag,
+                timeout,
+                previous_stable_version=previous_version,
+            )
+        except Exception as exc:
+            if not previous_version:
+                raise RuntimeError(
+                    f"{network_key}: failed to collect PQS version and no previous "
+                    f"stable dashboard value is available to preserve: {exc}"
+                ) from exc
+            print(
+                f"WARNING: {network_key}: failed to collect PQS version ({exc}); "
+                f"preserving previous dashboard value {previous_version}",
+                file=sys.stderr,
+            )
+            release_line_tag = scribe_release_line_tag(previous_version)
+            version = previous_version
+        pqs_versions[network_key] = {
+            "releaseLineTag": release_line_tag,
+            "version": version,
+        }
+    return pqs_versions
 
 
-def parse_table_pairs(page_html: str) -> dict[str, str]:
-    pairs: dict[str, str] = {}
-    for row in re.findall(r'<tr class="row-(?:odd|even)">(.*?)</tr>', page_html, re.S):
-        columns = re.findall(r"<td><p>(.*?)</p></td>", row, re.S)
-        if len(columns) < 2:
-            continue
-        key = clean_html_text(columns[0])
-        value = clean_html_text(columns[1])
-        if key:
-            pairs[key] = value
-    return pairs
-
-
-def require_value(pairs: dict[str, str], label: str, url: str) -> str:
-    try:
-        return pairs[label]
-    except KeyError as exc:
-        raise RuntimeError(f"Could not find table row {label!r} in {url}") from exc
-
-
-def choose_observed_release(
-    info_payload: dict,
-    info_url: str,
-    *,
-    index_version: str | None = None,
-) -> tuple[str, str]:
+def choose_observed_release(info_payload: dict, info_url: str) -> dict[str, str]:
+    """Return Splice version, serial, and migration id from a public /info payload."""
     sv = info_payload.get("sv", {})
     synchronizers = info_payload.get("synchronizer", {})
     synchronizer_label = "active"
@@ -415,19 +657,17 @@ def choose_observed_release(
     sync_version = synchronizer.get("version")
     sv_migration_id = sv.get("migration_id")
     sync_migration_id = synchronizer.get("migration_id")
+    serial_id = sv.get("serial_id")
+    if serial_id is None:
+        serial_id = synchronizer.get("serial_id")
 
     if not sv_version or not sync_version:
         raise RuntimeError(f"Missing release version in {info_url}")
     if sv_version != sync_version:
-        observed_version = resolve_mismatched_info_version(
-            sv_version=str(sv_version),
-            sync_version=str(sync_version),
-            synchronizer_label=synchronizer_label,
-            info_url=info_url,
-            index_version=index_version,
+        raise RuntimeError(
+            f"Version mismatch in {info_url}: "
+            f"sv.version={sv_version} synchronizer.{synchronizer_label}.version={sync_version}"
         )
-    else:
-        observed_version = str(sv_version)
     if sv_migration_id is None:
         raise RuntimeError(f"Missing sv.migration_id in {info_url}")
     if sync_migration_id is None and synchronizer_label == "active":
@@ -438,41 +678,13 @@ def choose_observed_release(
             f"sv.migration_id={sv_migration_id} "
             f"synchronizer.{synchronizer_label}.migration_id={sync_migration_id}"
         )
-    return observed_version, str(sv_migration_id)
-
-
-def resolve_mismatched_info_version(
-    *,
-    sv_version: str,
-    sync_version: str,
-    synchronizer_label: str,
-    info_url: str,
-    index_version: str | None,
-) -> str:
-    """Pick an /info version during upgrade windows using the docs index as authority."""
-    mismatch = (
-        f"Version mismatch in {info_url}: "
-        f"sv.version={sv_version} synchronizer.{synchronizer_label}.version={sync_version}"
-    )
-    if index_version is None:
-        raise RuntimeError(mismatch)
-    if sv_version == index_version:
-        print(
-            f"WARNING: {mismatch}; using sv.version={sv_version} because it matches "
-            f"docs index version {index_version}",
-            file=sys.stderr,
-        )
-        return sv_version
-    if sync_version == index_version:
-        print(
-            f"WARNING: {mismatch}; using synchronizer.{synchronizer_label}.version="
-            f"{sync_version} because it matches docs index version {index_version}",
-            file=sys.stderr,
-        )
-        return sync_version
-    raise RuntimeError(
-        f"{mismatch}; neither matches docs index version {index_version}"
-    )
+    if serial_id is None:
+        raise RuntimeError(f"Missing serial_id in {info_url}")
+    return {
+        "version": str(sv_version),
+        "serialId": str(serial_id),
+        "migrationId": str(sv_migration_id),
+    }
 
 
 def read_existing_config(path: Path) -> dict:
@@ -484,10 +696,6 @@ def read_existing_config(path: Path) -> dict:
 
 def existing_network(existing_config: dict, network_key: str) -> dict:
     return dict(existing_config.get("versions", {}).get(network_key, {}))
-
-
-def existing_advanced(existing_config: dict, network_key: str) -> dict:
-    return dict(existing_network(existing_config, network_key).get("advanced", {}))
 
 
 def existing_repo_version(existing_config: dict, repository_key: str, network_key: str) -> str:
@@ -529,31 +737,50 @@ def update_substitutions(existing: dict, release_version: str) -> dict:
     return substitutions
 
 
-def collect_network_snapshot(network_key: str, timeout: float) -> dict:
+def collect_network_snapshot(
+    network_key: str,
+    timeout: float,
+    *,
+    schedule_events: list[dict[str, Any]] | None = None,
+    existing_advanced: dict[str, Any] | None = None,
+) -> dict:
     urls = NETWORKS[network_key]
-    index_pairs = parse_table_pairs(fetch_text(urls["index_url"], timeout))
-    docker_image_tag = require_value(index_pairs, "Docker Image Tag:", urls["index_url"])
-    helm_chart_version = require_value(index_pairs, "Helm Chart Version:", urls["index_url"])
-    if docker_image_tag != helm_chart_version:
-        raise RuntimeError(
-            f"{network_key}: index page mismatch docker_image_tag={docker_image_tag} "
-            f"helm_chart_version={helm_chart_version}"
-        )
-
     info_payload = fetch_json(urls["info_url"], timeout)
-    observed_release, migration_id = choose_observed_release(
-        info_payload,
-        urls["info_url"],
-        index_version=docker_image_tag,
-    )
-    if docker_image_tag != observed_release:
-        raise RuntimeError(
-            f"{network_key}: /info version {observed_release} does not match "
-            f"docs index version {docker_image_tag}"
-        )
+    observed = choose_observed_release(info_payload, urls["info_url"])
+    observed_release = observed["version"]
     canton_version, canton_release_line_branch, canton_sources_url = (
         fetch_canton_version_from_splice_release_line(observed_release, timeout)
     )
+
+    synchronizer_id: str | None = None
+    protocol_version: str | None = None
+    dso_url = dso_url_for_info(urls["info_url"])
+    try:
+        dso_payload = fetch_json(dso_url, timeout)
+        synchronizer_id = extract_synchronizer_id(dso_payload)
+        protocol_version = resolve_protocol_version(
+            dso_payload,
+            observed["serialId"],
+            schedule_events or [],
+            urls["display_name"],
+        )
+    except Exception as exc:
+        print(
+            f"WARNING: {network_key}: failed to enrich /dso details ({exc}); "
+            "preserving previous synchronizer/protocol values when available",
+            file=sys.stderr,
+        )
+
+    lsu_dates: dict[str, dict[str, str] | None] | None
+    try:
+        lsu_dates = select_lsu_dates(schedule_events or [], urls["display_name"])
+    except Exception as exc:
+        print(
+            f"WARNING: {network_key}: failed to derive LSU dates ({exc}); "
+            "preserving previous LSU values when available",
+            file=sys.stderr,
+        )
+        lsu_dates = None
 
     return {
         "displayName": urls["display_name"],
@@ -561,15 +788,19 @@ def collect_network_snapshot(network_key: str, timeout: float) -> dict:
         "spliceVersion": observed_release,
         "cantonVersion": canton_version,
         "cantonReleaseLineBranch": canton_release_line_branch,
-        "migrationId": migration_id,
+        "advanced": merge_network_advanced(
+            release_version=observed_release,
+            observed=observed,
+            synchronizer_id=synchronizer_id,
+            protocol_version=protocol_version,
+            lsu=lsu_dates,
+            existing_advanced=existing_advanced,
+        ),
         "sources": {
             "infoUrl": urls["info_url"],
-            "indexUrl": urls["index_url"],
+            "dsoUrl": dso_url,
+            "scheduleUrl": SV_SCHEDULE_JSON_URL,
             "cantonSourcesUrl": canton_sources_url,
-        },
-        "checks": {
-            "dockerImageTag": docker_image_tag,
-            "helmChartVersion": helm_chart_version,
         },
     }
 
@@ -581,7 +812,6 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
         return None
 
     urls = NETWORKS[network_key]
-    advanced = existing_advanced(existing_config, network_key)
     substitutions = existing.get("substitutions", {})
     splice_version = str(
         substitutions.get("version")
@@ -596,16 +826,17 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
     )
     canton_version = str(canton_mapping.get("externalVersion") or "")
     canton_release_line_branch = str(canton_mapping.get("branch") or "")
-    migration_id = str(advanced.get("migrationId") or "")
-    if not splice_version or not migration_id:
+    if not splice_version:
         return None
 
     existing_sources = (
         existing_config.get("_generated", {}).get("networkSources", {}).get(network_key, {})
     )
+    existing_advanced = existing.get("advanced") if isinstance(existing.get("advanced"), dict) else {}
     sources = {
         "infoUrl": existing_sources.get("infoUrl", urls["info_url"]),
-        "indexUrl": existing_sources.get("indexUrl", urls["index_url"]),
+        "dsoUrl": existing_sources.get("dsoUrl", dso_url_for_info(urls["info_url"])),
+        "scheduleUrl": existing_sources.get("scheduleUrl", SV_SCHEDULE_JSON_URL),
         "cantonSourcesUrl": existing_sources.get("cantonSourcesUrl", ""),
         "preservedFromPrevious": True,
     }
@@ -615,23 +846,37 @@ def network_snapshot_from_existing(existing_config: dict, network_key: str) -> d
         "spliceVersion": splice_version,
         "cantonVersion": canton_version,
         "cantonReleaseLineBranch": canton_release_line_branch,
-        "migrationId": migration_id,
+        "advanced": dict(existing_advanced),
         "sources": sources,
-        "checks": {
-            "dockerImageTag": splice_version,
-            "helmChartVersion": splice_version,
-        },
         "preservedFromPrevious": True,
     }
 
 
 def collect_snapshot(timeout: float, existing_config: dict) -> dict:
     generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-    previous_pqs = previous_stable_pqs_version(existing_config)
+    try:
+        schedule_events = fetch_schedule_events(timeout)
+    except Exception as exc:
+        print(
+            f"WARNING: failed to fetch SV operations schedule ({exc}); "
+            "continuing without fresh LSU dates",
+            file=sys.stderr,
+        )
+        schedule_events = []
+
     networks: dict[str, dict] = {}
     for network_key in NETWORK_ORDER:
+        existing = existing_network(existing_config, network_key)
+        existing_advanced = (
+            existing.get("advanced") if isinstance(existing.get("advanced"), dict) else {}
+        )
         try:
-            networks[network_key] = collect_network_snapshot(network_key, timeout)
+            networks[network_key] = collect_network_snapshot(
+                network_key,
+                timeout,
+                schedule_events=schedule_events,
+                existing_advanced=existing_advanced,
+            )
         except Exception as exc:
             preserved = network_snapshot_from_existing(existing_config, network_key)
             if preserved is None:
@@ -642,7 +887,7 @@ def collect_snapshot(timeout: float, existing_config: dict) -> dict:
             print(
                 f"WARNING: {network_key}: failed to collect network snapshot "
                 f"({exc}); preserving previous dashboard values "
-                f"(splice={preserved['spliceVersion']}, migrationId={preserved['migrationId']})",
+                f"(splice={preserved['spliceVersion']})",
                 file=sys.stderr,
             )
             preserved["sources"]["preserveReason"] = str(exc)
@@ -653,10 +898,7 @@ def collect_snapshot(timeout: float, existing_config: dict) -> dict:
         "networks": networks,
         "damlSdkVersions": collect_daml_sdk_versions(timeout, existing_config),
         "latestDpm": fetch_latest_dpm_version(timeout),
-        "latestPqs": fetch_pqs_version_from_scribe_component(
-            timeout,
-            previous_stable_version=previous_pqs,
-        ),
+        "pqsVersions": collect_pqs_versions(timeout, existing_config, networks),
         "latestWalletGateway": fetch_latest_wallet_gateway_version(timeout),
         "npmVersions": {
             key: fetch_npm_latest(package_name, timeout)
@@ -670,16 +912,16 @@ def build_versions(existing_config: dict, snapshot: dict) -> dict:
     for network_key in NETWORK_ORDER:
         existing = existing_network(existing_config, network_key)
         existing_substitutions = existing.get("substitutions", {})
-        existing_advanced_data = existing_advanced(existing_config, network_key)
         network = snapshot["networks"][network_key]
+        advanced = dict(network.get("advanced") or {})
+        if "releaseUrl" not in advanced:
+            advanced["releaseUrl"] = updated_release_url(network["spliceVersion"])
+        if "calendarUrl" not in advanced:
+            advanced["calendarUrl"] = SV_CALENDAR_URL
 
         versions[network_key] = {
             "name": network["displayName"],
-            "advanced": {
-                "minProtocolVersion": existing_advanced_data.get("minProtocolVersion", ""),
-                "migrationId": network["migrationId"],
-                "releaseUrl": updated_release_url(network["spliceVersion"]),
-            },
+            "advanced": advanced,
             "endpoint": network["endpoint"],
             "substitutions": update_substitutions(
                 existing_substitutions,
@@ -733,9 +975,10 @@ def build_repository_mapping(
             branch = ""
             folder_path_repo = ""
         elif repository_key == "pqs":
-            external_version = snapshot["latestPqs"]
+            pqs = snapshot["pqsVersions"][network_key]
+            external_version = pqs["version"]
             branch = ""
-            folder_path_repo = f"{PQS_SCRIBE_COMPONENT_REPOSITORY}:{PQS_SCRIBE_RELEASE_LINE_TAG}"
+            folder_path_repo = f"{PQS_SCRIBE_COMPONENT_REPOSITORY}:{pqs['releaseLineTag']}"
         elif repository_key in NPM_PACKAGE_NAMES:
             external_version = snapshot["npmVersions"][repository_key]
             branch = ""
@@ -783,8 +1026,11 @@ def build_source_contract(snapshot: dict) -> dict:
             "Network /info endpoint: MainNet "
             "https://docs.global.canton.network.sync.global/info, TestNet "
             "https://docs.test.global.canton.network.sync.global/info, DevNet "
-            "https://docs.dev.global.canton.network.sync.global/info. Cross-check against "
-            "the same network's /index.html Docker image tag and Helm chart version."
+            "https://docs.dev.global.canton.network.sync.global/info. Use sv.version when "
+            "it matches synchronizer.active.version or synchronizer.current.version. "
+            "Enrich serial/migration from /info, synchronizer ID and protocol from the "
+            "matching /dso endpoint, and latest/next LSU dates from "
+            f"{SV_SCHEDULE_JSON_URL}."
         ),
         "canton": (
             "Use the observed Splice version from the network /info endpoint, derive the "
@@ -810,12 +1056,13 @@ def build_source_contract(snapshot: dict) -> dict:
             f"{WALLET_GATEWAY_RELEASE_REPO}."
         ),
         "pqs": (
-            "Read org.opencontainers.image.version from the public Artifact Registry "
-            f"Scribe component image {PQS_SCRIBE_COMPONENT_REPOSITORY}:"
-            f"{PQS_SCRIBE_RELEASE_LINE_TAG}. If the floating release-line tag resolves "
-            "to a prerelease, retain the previous stable dashboard value."
+            "For each network, derive the Scribe release line (major.minor) from that "
+            "network's Canton version, then read org.opencontainers.image.version from the "
+            "public Artifact Registry Scribe component image "
+            f"{PQS_SCRIBE_COMPONENT_REPOSITORY}:<release-line>. If the floating "
+            "release-line tag resolves to a prerelease or cannot be read, retain that "
+            "network's previous stable dashboard value."
         ),
-        "minProtocolVersion": "Manual/fallback until a public live source is identified.",
     }
 
 

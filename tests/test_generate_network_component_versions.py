@@ -36,7 +36,6 @@ def dashboard_snapshot(*, generated_at: str, splice_version: str) -> dict:
         networks[network_key] = {
             "sources": {"infoUrl": f"https://example.com/{network_key}/info"},
             "displayName": display_name,
-            "migrationId": "1",
             "spliceVersion": splice_version,
             "endpoint": f"scan.{network_key}.example",
             "cantonVersion": "3.5.1",
@@ -53,7 +52,10 @@ def dashboard_snapshot(*, generated_at: str, splice_version: str) -> dict:
             "devnet": "3.5.3",
         },
         "latestDpm": "1.0.21",
-        "latestPqs": "3.5.1",
+        "pqsVersions": {
+            network_key: {"releaseLineTag": "3.5", "version": "3.5.1"}
+            for network_key in ["mainnet", "testnet", "devnet"]
+        },
         "latestWalletGateway": "1.4.0",
         "npmVersions": {
             "tokenStandard": "1.4.0",
@@ -143,16 +145,21 @@ def test_choose_observed_release_accepts_active_synchronizer_payload() -> None:
 
     assert module.choose_observed_release(
         {
-            "sv": {"migration_id": 4, "version": "0.6.5"},
+            "sv": {"migration_id": 4, "serial_id": 7, "version": "0.6.5"},
             "synchronizer": {
                 "active": {
                     "migration_id": 4,
+                    "serial_id": 7,
                     "version": "0.6.5",
                 }
             },
         },
         "https://example.com/info",
-    ) == ("0.6.5", "4")
+    ) == {
+        "version": "0.6.5",
+        "serialId": "7",
+        "migrationId": "4",
+    }
 
 
 def test_choose_observed_release_accepts_current_synchronizer_payload() -> None:
@@ -173,76 +180,145 @@ def test_choose_observed_release_accepts_current_synchronizer_payload() -> None:
             },
         },
         "https://example.com/info",
-    ) == ("0.6.7", "1")
+    ) == {
+        "version": "0.6.7",
+        "serialId": "2",
+        "migrationId": "1",
+    }
 
 
-def test_choose_observed_release_prefers_sv_version_matching_index() -> None:
-    module = load_script_module()
-
-    assert module.choose_observed_release(
-        {
-            "sv": {"migration_id": 1, "version": "0.7.0"},
-            "synchronizer": {
-                "current": {
-                    "version": "0.6.14",
-                }
-            },
-        },
-        "https://example.com/info",
-        index_version="0.7.0",
-    ) == ("0.7.0", "1")
-
-
-def test_choose_observed_release_prefers_sync_version_matching_index() -> None:
-    module = load_script_module()
-
-    assert module.choose_observed_release(
-        {
-            "sv": {"migration_id": 1, "version": "0.7.0"},
-            "synchronizer": {
-                "current": {
-                    "version": "0.6.14",
-                }
-            },
-        },
-        "https://example.com/info",
-        index_version="0.6.14",
-    ) == ("0.6.14", "1")
-
-
-def test_choose_observed_release_rejects_mismatch_when_neither_matches_index() -> None:
-    module = load_script_module()
-
-    with pytest.raises(RuntimeError, match="neither matches docs index version"):
-        module.choose_observed_release(
-            {
-                "sv": {"migration_id": 1, "version": "0.7.0"},
-                "synchronizer": {
-                    "current": {
-                        "version": "0.6.14",
-                    }
-                },
-            },
-            "https://example.com/info",
-            index_version="0.6.13",
-        )
-
-
-def test_choose_observed_release_rejects_mismatch_without_index_version() -> None:
+def test_choose_observed_release_rejects_version_mismatch() -> None:
     module = load_script_module()
 
     with pytest.raises(RuntimeError, match="Version mismatch"):
         module.choose_observed_release(
             {
-                "sv": {"migration_id": 1, "version": "0.7.0"},
+                "sv": {"migration_id": 1, "serial_id": 3, "version": "0.7.0"},
                 "synchronizer": {
                     "current": {
+                        "serial_id": 2,
                         "version": "0.6.14",
                     }
                 },
             },
             "https://example.com/info",
         )
+
+
+def test_extract_synchronizer_id_prefers_active_synchronizer_id() -> None:
+    module = load_script_module()
+    dso_payload = {
+        "amulet_rules": {"domain_id": "global-domain::fallback"},
+        "dso_rules": {
+            "contract": {
+                "payload": {
+                    "config": {
+                        "decentralizedSynchronizer": {
+                            "activeSynchronizerId": "global-domain::active",
+                            "lastSynchronizerId": "global-domain::last",
+                        }
+                    }
+                }
+            }
+        },
+    }
+    assert module.extract_synchronizer_id(dso_payload) == "global-domain::active"
+
+
+def test_resolve_protocol_version_from_completed_scheduled_lsu() -> None:
+    module = load_script_module()
+    from datetime import datetime, timezone
+
+    dso_payload = {
+        "dso_rules": {
+            "contract": {
+                "payload": {
+                    "config": {
+                        "nextScheduledLogicalSynchronizerUpgrade": {
+                            "upgradeTime": "2026-11-07T14:00:00Z",
+                            "newPhysicalSynchronizerSerial": "7",
+                            "newPhysicalSynchronizerProtocolVersion": "36",
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert (
+        module.resolve_protocol_version(
+            dso_payload,
+            "7",
+            [],
+            "MainNet",
+            now=datetime(2026, 12, 10, tzinfo=timezone.utc),
+        )
+        == "36"
+    )
+
+
+def test_resolve_protocol_version_falls_back_to_past_schedule_description() -> None:
+    module = load_script_module()
+    from datetime import datetime, timezone
+
+    events = [
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "MainNet",
+            "title": "MainNet: Logical Synchronizer Upgrade (0.10.5 Required)",
+            "start": "2026-12-01",
+            "description": "Adopts protocol version 37",
+        }
+    ]
+    assert (
+        module.resolve_protocol_version(
+            {"dso_rules": {"contract": {"payload": {"config": {}}}}},
+            "8",
+            events,
+            "MainNet",
+            now=datetime(2026, 12, 10, tzinfo=timezone.utc),
+        )
+        == "37"
+    )
+
+
+def test_select_lsu_dates_excludes_topology_freeze_and_splits_past_future() -> None:
+    module = load_script_module()
+    from datetime import date
+
+    events = [
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "DevNet",
+            "title": "DevNet: Topology Freeze (0.10.6 Required)",
+            "start": "2026-12-12 09:00",
+        },
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "DevNet",
+            "title": "DevNet: Logical Synchronizer Upgrade (0.10.5 Required)",
+            "start": "2026-11-18",
+            "description": "Past upgrade",
+            "status": "Confirmed",
+        },
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "DevNet",
+            "title": "DevNet: Logical Synchronizer Upgrade (0.10.6 Required)",
+            "start": "2026-12-14 09:00",
+            "description": "Enables ML-DSA-65",
+            "status": "Confirmed",
+        },
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "MainNet",
+            "title": "MainNet: Logical Synchronizer Upgrade (0.10.5 Required)",
+            "start": "2026-12-12",
+        },
+    ]
+    result = module.select_lsu_dates(events, "DevNet", today=date(2026, 12, 10))
+    assert result["latest"]["date"] == "2026-11-18"
+    assert result["next"]["date"] == "2026-12-14"
+    assert result["next"]["description"] == "Enables ML-DSA-65"
 
 
 def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
@@ -252,7 +328,6 @@ def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
             "networkSources": {
                 "devnet": {
                     "infoUrl": "https://docs.dev.example/info",
-                    "indexUrl": "https://docs.dev.example/index.html",
                     "cantonSourcesUrl": "https://github.com/example/canton-sources",
                 }
             }
@@ -261,10 +336,19 @@ def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
             "devnet": {
                 "name": "DevNet",
                 "endpoint": "scan.dev.example",
-                "advanced": {
-                    "migrationId": "1",
-                },
                 "substitutions": {"version": "0.6.14"},
+                "advanced": {
+                    "releaseUrl": "https://example.com/0.6.14",
+                    "serialId": "8",
+                    "migrationId": "1",
+                    "synchronizerId": "global-domain::dev",
+                    "protocolVersion": "36",
+                    "lsu": {
+                        "latest": {"date": "2026-11-18", "title": "Past LSU"},
+                        "next": {"date": "2026-12-14", "title": "Next LSU"},
+                    },
+                    "calendarUrl": "https://sv-cal.canton.foundation/",
+                },
             }
         },
         "repositories": {
@@ -290,10 +374,11 @@ def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
     assert snapshot["spliceVersion"] == "0.6.14"
     assert snapshot["cantonVersion"] == "3.5.10"
     assert snapshot["cantonReleaseLineBranch"] == "release-line-0.6.14"
-    assert snapshot["migrationId"] == "1"
-    assert "chainIdSuffix" not in snapshot
     assert snapshot["preservedFromPrevious"] is True
     assert snapshot["sources"]["preservedFromPrevious"] is True
+    assert snapshot["advanced"]["serialId"] == "8"
+    assert snapshot["advanced"]["synchronizerId"] == "global-domain::dev"
+    assert snapshot["advanced"]["lsu"]["next"]["date"] == "2026-12-14"
 
 
 def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> None:
@@ -304,20 +389,26 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
             "mainnet": {
                 "name": "MainNet",
                 "endpoint": "scan.main.example",
-                "advanced": {"migrationId": "4"},
                 "substitutions": {"version": "0.6.12"},
+                "advanced": {"serialId": "7", "migrationId": "4"},
             },
             "testnet": {
                 "name": "TestNet",
                 "endpoint": "scan.test.example",
-                "advanced": {"migrationId": "1"},
                 "substitutions": {"version": "0.6.13"},
+                "advanced": {"serialId": "5", "migrationId": "1"},
             },
             "devnet": {
                 "name": "DevNet",
                 "endpoint": "scan.dev.example",
-                "advanced": {"migrationId": "1"},
                 "substitutions": {"version": "0.6.14"},
+                "advanced": {
+                    "serialId": "8",
+                    "migrationId": "1",
+                    "synchronizerId": "global-domain::dev",
+                    "protocolVersion": "36",
+                    "lsu": {"latest": None, "next": None},
+                },
             },
         },
         "repositories": {
@@ -348,7 +439,7 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
         },
     }
 
-    def fake_collect_network_snapshot(network_key: str, timeout: float) -> dict:
+    def fake_collect_network_snapshot(network_key: str, timeout: float, **kwargs) -> dict:
         if network_key == "devnet":
             raise RuntimeError("Version mismatch in https://docs.dev.example/info")
         return {
@@ -357,24 +448,23 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
             "spliceVersion": existing_config["versions"][network_key]["substitutions"]["version"],
             "cantonVersion": "3.5.1",
             "cantonReleaseLineBranch": "release-line-x",
-            "migrationId": existing_config["versions"][network_key]["advanced"]["migrationId"],
+            "advanced": existing_config["versions"][network_key]["advanced"],
             "sources": {
                 "infoUrl": f"https://docs.{network_key}.example/info",
-                "indexUrl": f"https://docs.{network_key}.example/index.html",
                 "cantonSourcesUrl": "",
-            },
-            "checks": {
-                "dockerImageTag": existing_config["versions"][network_key]["substitutions"][
-                    "version"
-                ],
-                "helmChartVersion": existing_config["versions"][network_key]["substitutions"][
-                    "version"
-                ],
             },
         }
 
+    monkeypatch.setattr(module, "fetch_schedule_events", lambda timeout: [])
     monkeypatch.setattr(module, "collect_network_snapshot", fake_collect_network_snapshot)
-    monkeypatch.setattr(module, "previous_stable_pqs_version", lambda existing_config: "3.5.1")
+    monkeypatch.setattr(
+        module,
+        "collect_pqs_versions",
+        lambda timeout, existing_config, networks: {
+            network_key: {"releaseLineTag": "3.5", "version": "3.5.1"}
+            for network_key in networks
+        },
+    )
     monkeypatch.setattr(
         module,
         "collect_daml_sdk_versions",
@@ -385,11 +475,6 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
         },
     )
     monkeypatch.setattr(module, "fetch_latest_dpm_version", lambda timeout: "1.0.21")
-    monkeypatch.setattr(
-        module,
-        "fetch_pqs_version_from_scribe_component",
-        lambda timeout, previous_stable_version=None: "3.5.1",
-    )
     monkeypatch.setattr(module, "fetch_latest_wallet_gateway_version", lambda timeout: "1.4.0")
     monkeypatch.setattr(module, "fetch_npm_latest", lambda package_name, timeout: "1.0.0")
 
@@ -399,17 +484,26 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
     assert snapshot["networks"]["testnet"]["spliceVersion"] == "0.6.13"
     assert snapshot["networks"]["devnet"]["spliceVersion"] == "0.6.14"
     assert snapshot["networks"]["devnet"]["preservedFromPrevious"] is True
+    assert snapshot["networks"]["devnet"]["advanced"]["synchronizerId"] == "global-domain::dev"
     assert "Version mismatch" in snapshot["networks"]["devnet"]["sources"]["preserveReason"]
 
 
 def test_collect_snapshot_raises_when_failed_network_has_no_previous(monkeypatch) -> None:
     module = load_script_module()
 
-    def fake_collect_network_snapshot(network_key: str, timeout: float) -> dict:
+    def fake_collect_network_snapshot(network_key: str, timeout: float, **kwargs) -> dict:
         raise RuntimeError(f"{network_key} boom")
 
+    monkeypatch.setattr(module, "fetch_schedule_events", lambda timeout: [])
     monkeypatch.setattr(module, "collect_network_snapshot", fake_collect_network_snapshot)
-    monkeypatch.setattr(module, "previous_stable_pqs_version", lambda existing_config: "3.5.1")
+    monkeypatch.setattr(
+        module,
+        "collect_pqs_versions",
+        lambda timeout, existing_config, networks: {
+            network_key: {"releaseLineTag": "3.5", "version": "3.5.1"}
+            for network_key in networks
+        },
+    )
 
     with pytest.raises(RuntimeError, match="no previous dashboard config"):
         module.collect_snapshot(timeout=1.0, existing_config={"versions": {}, "repositories": {}})
@@ -543,32 +637,165 @@ def test_build_config_records_network_daml_sdk_manifest_sources() -> None:
     ]
 
 
-def test_previous_stable_pqs_version_uses_existing_dashboard_config() -> None:
+def test_previous_stable_pqs_version_prefers_the_networks_own_value() -> None:
     module = load_script_module()
-
-    assert (
-        module.previous_stable_pqs_version(
-            {
-                "repositories": {
-                    "pqs": {
-                        "versionMapping": {
-                            "mainnet": {"externalVersion": "3.5.1"},
-                            "testnet": {"externalVersion": "3.5.2"},
-                            "devnet": {"externalVersion": "3.5.2-rc1"},
-                        }
-                    }
+    existing_config = {
+        "repositories": {
+            "pqs": {
+                "versionMapping": {
+                    "mainnet": {"externalVersion": "3.5.1"},
+                    "testnet": {"externalVersion": "3.6.0"},
+                    "devnet": {"externalVersion": "3.6.1-rc1"},
                 }
             }
+        }
+    }
+
+    assert module.previous_stable_pqs_version(existing_config, "mainnet") == "3.5.1"
+    assert module.previous_stable_pqs_version(existing_config, "testnet") == "3.6.0"
+    # No stable value of its own: fall back to the newest stable value on any network.
+    assert module.previous_stable_pqs_version(existing_config, "devnet") == "3.6.0"
+    assert module.previous_stable_pqs_version({"repositories": {}}, "mainnet") == ""
+
+
+def test_scribe_release_line_tag_uses_canton_major_minor() -> None:
+    module = load_script_module()
+
+    assert module.scribe_release_line_tag("3.5.12") == "3.5"
+    assert module.scribe_release_line_tag("3.6.0") == "3.6"
+    assert module.scribe_release_line_tag("3.7.0-rc1") == "3.7"
+    assert module.scribe_release_line_tag("3.7.0-snapshot.20261010.18000.0.vabcdef12") == "3.7"
+    assert module.scribe_release_line_tag("4.0.0") == "4.0"
+    assert module.scribe_release_line_tag("10.12.3") == "10.12"
+    for bad_version in ["", "4", "main", "v3.6.0"]:
+        with pytest.raises(RuntimeError, match="Cannot derive Scribe release-line tag"):
+            module.scribe_release_line_tag(bad_version)
+
+
+def test_collect_pqs_versions_uses_each_network_canton_release_line(monkeypatch) -> None:
+    module = load_script_module()
+    networks = {
+        "mainnet": {"cantonVersion": "3.5.12"},
+        "testnet": {"cantonVersion": "3.6.0"},
+        "devnet": {"cantonVersion": "3.6.0"},
+    }
+    tag_versions = {"3.5": "3.5.8", "3.6": "3.6.0"}
+    seen_urls: list[str] = []
+
+    def fake_fetch_manifest_json(url: str, timeout: float) -> dict:
+        seen_urls.append(url)
+        tag = url.rsplit("/", 1)[-1]
+        return {"annotations": {"org.opencontainers.image.version": tag_versions[tag]}}
+
+    monkeypatch.setattr(module, "fetch_manifest_json", fake_fetch_manifest_json)
+
+    assert module.collect_pqs_versions(1.0, {"repositories": {}}, networks) == {
+        "mainnet": {"releaseLineTag": "3.5", "version": "3.5.8"},
+        "testnet": {"releaseLineTag": "3.6", "version": "3.6.0"},
+        "devnet": {"releaseLineTag": "3.6", "version": "3.6.0"},
+    }
+    assert seen_urls == [
+        module.pqs_scribe_manifest_url("3.5"),
+        module.pqs_scribe_manifest_url("3.6"),
+        module.pqs_scribe_manifest_url("3.6"),
+    ]
+
+
+def test_collect_pqs_versions_preserves_only_failed_network_value(monkeypatch) -> None:
+    module = load_script_module()
+    existing_config = {
+        "repositories": {
+            "pqs": {
+                "versionMapping": {
+                    "mainnet": {"externalVersion": "3.5.8"},
+                    "testnet": {"externalVersion": "3.5.8"},
+                    "devnet": {"externalVersion": "3.5.8"},
+                }
+            }
+        }
+    }
+    networks = {
+        "mainnet": {"cantonVersion": "3.5.12"},
+        "testnet": {"cantonVersion": "3.7.0"},
+        "devnet": {"cantonVersion": "3.6.0"},
+    }
+
+    def fake_fetch_manifest_json(url: str, timeout: float) -> dict:
+        tag = url.rsplit("/", 1)[-1]
+        if tag == "3.7":
+            raise RuntimeError("manifest unknown")
+        return {"annotations": {"org.opencontainers.image.version": {"3.5": "3.5.9", "3.6": "3.6.0"}[tag]}}
+
+    monkeypatch.setattr(module, "fetch_manifest_json", fake_fetch_manifest_json)
+
+    assert module.collect_pqs_versions(1.0, existing_config, networks) == {
+        "mainnet": {"releaseLineTag": "3.5", "version": "3.5.9"},
+        "testnet": {"releaseLineTag": "3.5", "version": "3.5.8"},
+        "devnet": {"releaseLineTag": "3.6", "version": "3.6.0"},
+    }
+
+
+def test_collect_pqs_versions_keeps_values_until_new_release_lines_are_published(
+    monkeypatch,
+) -> None:
+    module = load_script_module()
+    existing_config = {
+        "repositories": {
+            "pqs": {
+                "versionMapping": {
+                    "mainnet": {"externalVersion": "3.6.0"},
+                    "testnet": {"externalVersion": "3.6.0"},
+                    "devnet": {"externalVersion": "3.6.0"},
+                }
+            }
+        }
+    }
+    networks = {
+        "mainnet": {"cantonVersion": "3.6.4"},
+        "testnet": {"cantonVersion": "3.7.0"},
+        "devnet": {"cantonVersion": "4.0.0-snapshot.20270101.1.0.vabcdef12"},
+    }
+    seen_tags: list[str] = []
+
+    def fake_fetch_manifest_json(url: str, timeout: float) -> dict:
+        tag = url.rsplit("/", 1)[-1]
+        seen_tags.append(tag)
+        if tag != "3.6":
+            raise RuntimeError(f"HTTP Error 404: manifest unknown for {tag}")
+        return {"annotations": {"org.opencontainers.image.version": "3.6.2"}}
+
+    monkeypatch.setattr(module, "fetch_manifest_json", fake_fetch_manifest_json)
+
+    assert module.collect_pqs_versions(1.0, existing_config, networks) == {
+        "mainnet": {"releaseLineTag": "3.6", "version": "3.6.2"},
+        "testnet": {"releaseLineTag": "3.6", "version": "3.6.0"},
+        "devnet": {"releaseLineTag": "3.6", "version": "3.6.0"},
+    }
+    # Each new line is still attempted every run, so it is picked up once published.
+    assert seen_tags == ["3.6", "3.7", "4.0"]
+
+
+def test_collect_pqs_versions_raises_when_failed_network_has_no_previous(monkeypatch) -> None:
+    module = load_script_module()
+
+    def fake_fetch_manifest_json(url: str, timeout: float) -> dict:
+        raise RuntimeError("manifest unknown")
+
+    monkeypatch.setattr(module, "fetch_manifest_json", fake_fetch_manifest_json)
+
+    with pytest.raises(RuntimeError, match="mainnet: failed to collect PQS version"):
+        module.collect_pqs_versions(
+            1.0,
+            {"repositories": {}},
+            {network_key: {"cantonVersion": "3.6.0"} for network_key in module.NETWORK_ORDER},
         )
-        == "3.5.2"
-    )
 
 
 def test_fetch_pqs_version_from_scribe_component_uses_stable_annotation(monkeypatch) -> None:
     module = load_script_module()
 
     def fake_fetch_manifest_json(url: str, timeout: float) -> dict:
-        assert url == module.PQS_SCRIBE_MANIFEST_URL
+        assert url == module.pqs_scribe_manifest_url("3.5")
         return {
             "annotations": {
                 "org.opencontainers.image.version": "3.5.3",
@@ -580,6 +807,7 @@ def test_fetch_pqs_version_from_scribe_component_uses_stable_annotation(monkeypa
 
     assert (
         module.fetch_pqs_version_from_scribe_component(
+            "3.5",
             timeout=1.0,
             previous_stable_version="3.5.2",
         )
@@ -593,7 +821,7 @@ def test_fetch_pqs_version_from_scribe_component_keeps_previous_stable_for_prere
     module = load_script_module()
 
     def fake_fetch_manifest_json(url: str, timeout: float) -> dict:
-        assert url == module.PQS_SCRIBE_MANIFEST_URL
+        assert url == module.pqs_scribe_manifest_url("3.5")
         return {
             "annotations": {
                 "org.opencontainers.image.version": "3.5.3-rc2",
@@ -605,11 +833,18 @@ def test_fetch_pqs_version_from_scribe_component_keeps_previous_stable_for_prere
 
     assert (
         module.fetch_pqs_version_from_scribe_component(
+            "3.5",
             timeout=1.0,
             previous_stable_version="3.5.2",
         )
         == "3.5.2"
     )
+    with pytest.raises(RuntimeError, match="no previous stable dashboard value"):
+        module.fetch_pqs_version_from_scribe_component(
+            "3.5",
+            timeout=1.0,
+            previous_stable_version="",
+        )
 
 
 def test_build_config_records_pqs_scribe_component_source() -> None:
@@ -629,12 +864,10 @@ def test_build_config_records_pqs_scribe_component_source() -> None:
     assert config["repositories"]["pqs"]["versionMapping"]["mainnet"] == {
         "branch": "",
         "externalVersion": "3.5.1",
-        "folderPathRepo": (
-            f"{module.PQS_SCRIBE_COMPONENT_REPOSITORY}:"
-            f"{module.PQS_SCRIBE_RELEASE_LINE_TAG}"
-        ),
+        "folderPathRepo": f"{module.PQS_SCRIBE_COMPONENT_REPOSITORY}:3.5",
     }
     assert "org.opencontainers.image.version" in config["_generated"]["sourceContract"]["pqs"]
+    assert "Canton version" in config["_generated"]["sourceContract"]["pqs"]
 
 
 def test_request_headers_use_github_token_for_github_api(monkeypatch) -> None:

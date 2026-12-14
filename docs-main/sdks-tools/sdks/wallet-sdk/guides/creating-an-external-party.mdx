@@ -16,238 +16,255 @@ A detailed tutorial of the steps below can be seen in the External Signing Tutor
 Using the wallet SDK you can quickly allocate a party using the following code snippet:
 
 <Tabs>
-    <Tab title="Quick using Splice LocalNet">
-        ``` typescript
-        import {
-            SDK,
-            TokenProviderConfig,
-            localNetStaticConfig,
-        } from '@canton-network/wallet-sdk'
 
-        export default async function () {
-            const auth: TokenProviderConfig = {
-                method: 'self_signed',
-                issuer: 'unsafe-auth',
-                credentials: {
-                    clientId: 'ledger-api-user',
-                    clientSecret: 'unsafe',
-                    audience: 'https://canton.network.global',
-                    scope: '',
-                },
-            }
+  <Tab title="Quick using Splice LocalNet">
 
-            /*
-            if using OAuth, provide a different auth config when initializing the SDK such as:
-                const auth = {
-                method: 'client_credentials',
-                configUrl: 'https://my-oauth-url',
-                credentials: {
-                    clientId: 'your-client-id',
-                    clientSecret: 'your-client-secret',
-                    audience: `https://daml.com/jwt/aud/participant/${participantId}`,
-                    scope: 'openid daml_ledger_api offline_access',
-                },
-            }
-            */
+  {/* include ../../examples/snippets/allocate-party.ts */}
+  ```typescript
+  import {
+      SDK,
+      type TokenProviderConfig,
+      localNetStaticConfig,
+  } from '@canton-network/wallet-sdk'
 
-            const sdk = await SDK.create({
-                auth,
-                ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
-            })
+  export default async function () {
+      const auth: TokenProviderConfig = {
+          method: 'self_signed',
+          issuer: 'unsafe-auth',
+          credentials: {
+              clientId: 'ledger-api-user',
+              clientSecret: 'unsafe',
+              audience: 'https://canton.network.global',
+              scope: '',
+          },
+      }
 
-            const key = sdk.keys.generate()
+      /*
+      if using OAuth, provide a different auth config when initializing the SDK such as:
+          const auth = {
+          method: 'client_credentials',
+          configUrl: 'https://my-oauth-url',
+          credentials: {
+              clientId: 'your-client-id',
+              clientSecret: 'your-client-secret',
+              audience: `https://daml.com/jwt/aud/participant/${participantId}`,
+              scope: 'openid daml_ledger_api offline_access',
+          },
+      }
+      */
 
-            // partyHint is optional but recommended to make it easier to identify the party
-            const partyHint = 'my-wallet-1'
+      const sdk = await SDK.create({
+          auth,
+          ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+          synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
+      })
 
-            await sdk.party.external
-                .create(key.publicKey, { partyHint })
-                .sign(key.privateKey)
-                .execute()
-        }
-        ```
-    </Tab>
-    <Tab title="Comprehensive using Splice LocalNet">
-        ``` typescript
-        import {
-            localNetStaticConfig,
-            SDK,
-            signTransactionHash,
-        } from '@canton-network/wallet-sdk'
-        import { pino } from 'pino'
-        import { v4 } from 'uuid'
-        import {
-            TOKEN_NAMESPACE_CONFIG,
-            TOKEN_PROVIDER_CONFIG_DEFAULT,
-            AMULET_NAMESPACE_CONFIG,
-        } from './utils/index.js'
+      const key = sdk.keys.generate()
 
-        const logger = pino({ name: 'v1-01-ping-localnet', level: 'info' })
+      // partyHint is optional but recommended to make it easier to identify the party
+      const partyHint = 'my-wallet-1'
 
-        const sdk = await SDK.create({
-            auth: TOKEN_PROVIDER_CONFIG_DEFAULT,
-            ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
-            token: TOKEN_NAMESPACE_CONFIG,
-            amulet: AMULET_NAMESPACE_CONFIG,
-        })
+      await sdk.party.external
+          .create(key.publicKey, { partyHint })
+          .sign(key.privateKey)
+          .execute()
+  }
+  ```
 
-        const senderKeys = sdk.keys.generate()
+  </Tab>
 
-        const sender = await sdk.party.external
-            .create(senderKeys.publicKey, {
-                partyHint: 'v1-01-alice',
-            })
-            .sign(senderKeys.privateKey)
-            .execute()
+  <Tab title="Comprehensive using Splice LocalNet">
 
-        const senderFingerprint = await sdk.keys.fingerprint(senderKeys.publicKey)
+  {/* include ../../examples/scripts/01-init.ts */}
+  ```typescript
+  import {
+      localNetStaticConfig,
+      SDK,
+      signTransactionHash,
+  } from '@canton-network/wallet-sdk'
 
-        logger.info({ sender, senderFingerprint }, 'Sender party representation:')
+  import { configureLogging } from './utils/configure-logging.ts'
+  import {
+      TOKEN_NAMESPACE_CONFIG,
+      TOKEN_PROVIDER_CONFIG_DEFAULT,
+      AMULET_NAMESPACE_CONFIG,
+      localNetGlobalSynchronizer,
+  } from './utils/index.ts'
 
-        if (sender.publicKeyFingerprint !== senderFingerprint)
-            throw Error('Inconsistent fingerprints')
+  const logger = await configureLogging()
 
-        const receiverKeys = sdk.keys.generate()
+  const sdk = await SDK.create({
+      auth: TOKEN_PROVIDER_CONFIG_DEFAULT,
+      ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+      synchronizerId: localNetGlobalSynchronizer,
+      token: TOKEN_NAMESPACE_CONFIG,
+      amulet: AMULET_NAMESPACE_CONFIG,
+  })
 
-        const receiverPartyCreation = sdk.party.external.create(
-            receiverKeys.publicKey,
-            {
-                partyHint: 'v1-01-bob',
-            }
-        )
+  const senderKeys = sdk.keys.generate()
 
-        const unsignedReceiver = await receiverPartyCreation.topology()
+  const sender = await sdk.party.external
+      .create(senderKeys.publicKey, {
+          partyHint: 'v1-01-alice',
+      })
+      .sign(senderKeys.privateKey)
+      .execute()
 
-        // external signing simulation
-        const receiverPartySignature = signTransactionHash(
-            unsignedReceiver.multiHash,
-            receiverKeys.privateKey
-        )
+  const senderFingerprint = await sdk.keys.fingerprint(senderKeys.publicKey)
 
-        const signedReceiverParty = await receiverPartyCreation.execute(
-            receiverPartySignature
-        )
+  logger.info({ sender, senderFingerprint }, 'Sender party representation:')
 
-        logger.info({ signedReceiverParty }, 'Receiver party representation:')
+  if (sender.publicKeyFingerprint !== senderFingerprint)
+      throw Error('Inconsistent fingerprints')
 
-        const pingCommand = [
-            {
-                CreateCommand: {
-                    templateId:
-                        '#canton-builtin-admin-workflow-ping:Canton.Internal.Ping:Ping',
-                    createArguments: {
-                        id: v4(),
-                        initiator: sender.partyId,
-                        responder: sender.partyId,
-                    },
-                },
-            },
-        ]
+  const receiverKeys = sdk.keys.generate()
 
-        logger.info({ pingCommand }, 'Ping command to be submitted:')
+  const receiverPartyCreation = sdk.party.external.create(
+      receiverKeys.publicKey,
+      {
+          partyHint: 'v1-01-bob',
+      }
+  )
 
-        await sdk.ledger
-            .prepare({
-                partyId: sender.partyId,
-                commands: pingCommand,
-                disclosedContracts: [],
-            })
-            .sign(senderKeys.privateKey)
-            .execute({ partyId: sender.partyId })
+  const unsignedReceiver = await receiverPartyCreation.topology()
 
-        logger.info('Ping command submitted with online signing')
+  // external signing simulation
+  const receiverPartySignature = signTransactionHash(
+      unsignedReceiver.multiHash,
+      receiverKeys.privateKey
+  )
 
-        /*
-        offline signing example
-        */
+  const signedReceiverParty = await receiverPartyCreation.execute(
+      receiverPartySignature
+  )
 
-        const preparedPingCommand = sdk.ledger.prepare({
-            partyId: sender.partyId,
-            commands: pingCommand,
-            disclosedContracts: [],
-        })
+  logger.info({ signedReceiverParty }, 'Receiver party representation:')
 
-        const { response: preparedPingCommandResponse } =
-            await preparedPingCommand.toJSON()
+  const pingCommand = [
+      {
+          CreateCommand: {
+              templateId:
+                  '#canton-builtin-admin-workflow-ping:Canton.Internal.Ping:Ping',
+              createArguments: {
+                  id: crypto.randomUUID(),
+                  initiator: sender.partyId,
+                  responder: sender.partyId,
+              },
+          },
+      },
+  ]
 
-        logger.info({ preparedPingCommand }, 'Prepared ping command:')
+  logger.info({ pingCommand }, 'Ping command to be submitted:')
 
-        /*
-        Note: The following code uses the @canton-network/core-signing-lib as the 'custodian' of the private key to sign the prepared transaction hash,
-        but in a real scenario, the signing could be done using any compatible signing mechanism, such as a hardware wallet or an external signing service.
-        */
-        const signature = signTransactionHash(
-            preparedPingCommandResponse.preparedTransactionHash,
-            senderKeys.privateKey
-        )
+  await sdk.ledger
+      .prepare({
+          partyId: sender.partyId,
+          commands: pingCommand,
+          disclosedContracts: [],
+      })
+      .sign(senderKeys.privateKey)
+      .execute({ partyId: sender.partyId })
 
-        const signed = sdk.ledger.fromSignature(preparedPingCommandResponse, signature)
+  logger.info('Ping command submitted with online signing')
 
-        await sdk.ledger.execute(signed, { partyId: sender.partyId })
+  /*
+  offline signing example
+  */
 
-        logger.info('Ping command submitted with offline signing')
+  const preparedPingCommand = sdk.ledger.prepare({
+      partyId: sender.partyId,
+      commands: pingCommand,
+      disclosedContracts: [],
+  })
 
-        const [amuletTapCommand, amuletTapDisclosedContracts] = await sdk.amulet.tap(
-            sender.partyId,
-            '10000'
-        )
+  const { response: preparedPingCommandResponse } =
+      await preparedPingCommand.toJSON()
 
-        const result = await sdk.ledger
-            .prepare({
-                partyId: sender.partyId,
-                commands: amuletTapCommand,
-                disclosedContracts: amuletTapDisclosedContracts,
-            })
-            .sign(senderKeys.privateKey)
-            .execute({ partyId: sender.partyId })
+  logger.info({ preparedPingCommand }, 'Prepared ping command:')
 
-        const senderUtxos = await sdk.token.utxos.list({ partyId: sender.partyId })
+  /*
+  Note: The following code uses the @canton-network/core-signing-lib as the 'custodian' of the private key to sign the prepared transaction hash,
+  but in a real scenario, the signing could be done using any compatible signing mechanism, such as a hardware wallet or an external signing service.
+  */
+  const signature = signTransactionHash(
+      preparedPingCommandResponse.preparedTransactionHash,
+      senderKeys.privateKey
+  )
 
-        const tapTransaction = await sdk.token.transactionsById({
-            updateId: result.updateId,
-            partyId: sender.partyId,
-        })
+  const signed = sdk.ledger.fromSignature(preparedPingCommandResponse, signature)
 
-        const mintEvent = tapTransaction.events.find(
-            (tokenStandardEvent) =>
-                tokenStandardEvent.label.type === 'Mint' &&
-                tokenStandardEvent.unlockedHoldingsChange.creates.find(
-                    (h) => h.amount === '10000.0000000000'
-                )
-        )
+  await sdk.ledger.execute(signed, { partyId: sender.partyId })
 
-        if (mintEvent) {
-            logger.info('Found token standard event with type Mint')
-        } else {
-            throw new Error(`Couldn't find tap transaction by updateId`)
-        }
-        const senderAmuletUtxos = senderUtxos.filter((utxo) => {
-            return (
-                utxo.interfaceViewValue.amount === '10000.0000000000' &&
-                utxo.interfaceViewValue.instrumentId.id === 'Amulet'
-            )
-        })
+  logger.info('Ping command submitted with offline signing')
 
-        if (senderAmuletUtxos.length === 0) {
-            throw new Error('No UTXOs found for Sender')
-        }
+  const [amuletTapCommand, amuletTapDisclosedContracts] = await sdk.amulet.tap(
+      sender.partyId,
+      '10000'
+  )
 
-        logger.info('Tap command for Amulet for Sender submitted and UTXO received')
-        ```
-    </Tab>
+  const result = await sdk.ledger
+      .prepare({
+          partyId: sender.partyId,
+          commands: amuletTapCommand,
+          disclosedContracts: amuletTapDisclosedContracts,
+      })
+      .sign(senderKeys.privateKey)
+      .execute({ partyId: sender.partyId })
+
+  const senderUtxos = await sdk.token.v1.utxos.list({ partyId: sender.partyId })
+
+  const tapTransaction = await sdk.token.transactionsById({
+      updateId: result.updateId,
+      partyId: sender.partyId,
+  })
+
+  const mintEvent = tapTransaction.events.find(
+      (tokenStandardEvent) =>
+          tokenStandardEvent.label.type === 'Mint' &&
+          tokenStandardEvent.unlockedHoldingsChange.creates.find(
+              (h) => h.amount === '10000.0000000000'
+          )
+  )
+
+  if (mintEvent) {
+      logger.info('Found token standard event with type Mint')
+  } else {
+      throw new Error(`Couldn't find tap transaction by updateId`)
+  }
+  const senderAmuletUtxos = senderUtxos.filter((utxo) => {
+      return (
+          utxo.interfaceViewValue.amount === '10000.0000000000' &&
+          utxo.interfaceViewValue.instrumentId.id === 'Amulet'
+      )
+  })
+
+  if (senderAmuletUtxos.length === 0) {
+      throw new Error('No UTXOs found for Sender')
+  }
+
+  logger.info('Tap command for Amulet for Sender submitted and UTXO received')
+
+  // Forcefully exit to prevent floating ledger retries from crashing the event loop
+  process.exit(0)
+  ```
+
+  </Tab>
+
 </Tabs>
 
 ## Create a key pair
 
 The process for creating a key using standard encryption practices is similar that in other blockchains. The full details of supported cryptographic algorithms can be found [Here](/overview/learn/cryptographic-keys). By default an **Ed25519** encryption is used. There exists many libraries that can be used to generate such a key pair, you can do it simply with the WalletSDK using:
 
-``` typescript
+{/* include ../../examples/snippets/create-key-pair.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
     })
     sdk.keys.generate()
 }
@@ -261,11 +278,13 @@ Using a mnemonic phrase allows for deterministic key generation, which simplifie
 
 A typescript example of generating an Ed25519 key pair with a BIP-0039 mnemonic phrase using the libraries bip39 and ed25519 as dependencies is shown below:
 
-``` typescript
-import { getPublicKeyFromPrivate } from '@canton-network/wallet-sdk'
-import naclUtil from 'tweetnacl-util'
-import * as bip39 from 'bip39'
+{/* include ../../examples/snippets/create-key-from-mnenomic-phrase.ts */}
+```typescript
 import * as fs from 'fs'
+
+import { getPublicKeyFromPrivate } from '@canton-network/wallet-sdk'
+import * as bip39 from 'bip39'
+import naclUtil from 'tweetnacl-util'
 
 export default async function createCantonKeyFromMnemonic() {
     try {
@@ -277,7 +296,7 @@ export default async function createCantonKeyFromMnemonic() {
         const seed = await bip39.mnemonicToSeed(mnemonic)
 
         // 3. Derive a 32-byte Private Key (first 32 bytes of the seed)
-        const privateKey = naclUtil.encodeBase64(seed.slice(0, 32))
+        const privateKey = naclUtil.encodeBase64(seed.subarray(0, 32))
         const publicKey = getPublicKeyFromPrivate(privateKey)
 
         console.log('Private Key (bas64):', privateKey)
@@ -304,13 +323,15 @@ The unique party id is defined as **\${partyHint}::\${fingerprint}**. The partyH
 
 The wallet SDK has a built in function to generate the fingerprint:
 
-``` typescript
+{/* include ../../examples/snippets/generate-fingerprint.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
     })
 
     const keys = EXISTING_PARTY_1_KEYS
@@ -325,13 +346,14 @@ this can be used to determine the unique party id beforehand or recompute the fi
 
 When onboarding using external signing, multiple topology transactions are required to be generated and signed. This is because both the keyHolder (the party) and the node (the validator) need to agree on the hosting relationship. The three transactions that needs to be generated are:
 
-- \`PartyToParticipant\`: This transaction indicates that the party agrees to be hosted by the participant (validator).
-- \`ParticipantToParty\`: This transaction indicates that the participant (validator) agrees to host the party.
-- \`KeyToParty\`: This transaction indicates that the key (public key) is associated with the party.
+- `PartyToParticipant`: This transaction indicates that the party agrees to be hosted by the participant (validator).
+- `ParticipantToParty`: This transaction indicates that the participant (validator) agrees to host the party.
+- `KeyToParty`: This transaction indicates that the key (public key) is associated with the party.
 
 Once all the transactions are built they can be combined into a single hash and submitted as part of a single signature. The wallet SDK has helper functions to generate these transactions:
 
-``` typescript
+{/* include ../../examples/snippets/create-topology-transactions.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
@@ -339,6 +361,7 @@ export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
     })
     const key = sdk.keys.generate()
 
@@ -357,7 +380,8 @@ export default async function () {
 
 Sometimes converting the topology transactions to human readable json might be needed, for this you can use the `.decode()` function:
 
-``` typescript
+{/* include ../../examples/snippets/decode-transaction.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
@@ -365,6 +389,7 @@ export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
         amulet: AMULET_NAMESPACE_CONFIG,
     })
 
@@ -389,7 +414,8 @@ export default async function () {
 
 Since the topology transactions need to be submitted together the combined hash needs to be signed. The wallet SDK has a helper function to sign the combined hash:
 
-``` typescript
+{/* include ../../examples/snippets/sign-transaction-hash.ts */}
+```typescript
 import {
     SDK,
     localNetStaticConfig,
@@ -400,6 +426,7 @@ export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
     })
     const keys = sdk.keys.generate()
 
@@ -414,7 +441,8 @@ export default async function () {
 
 Once the signature is generated, the topology transactions can be submitted to the validator. The wallet SDK has a helper function to submit the transactions:
 
-``` typescript
+{/* include ../../examples/snippets/submit-signed-topology-transaction.ts */}
+```typescript
 import {
     SDK,
     localNetStaticConfig,
@@ -425,6 +453,7 @@ export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
     })
 
     //Online signing
@@ -467,21 +496,24 @@ To facilitate multi-hosting we simply need to extend `partyToParticipant` and `P
 
 The below script allows you (by using the SDK) to host a single party on both `app-user` and `app-provider` validators.
 
-``` typescript
-import pino from 'pino'
+{/* include ../../examples/scripts/03-parties.ts */}
+```typescript
 import { localNetStaticConfig, SDK } from '@canton-network/wallet-sdk'
+
+import { configureLogging } from './utils/configure-logging.ts'
 import {
     TOKEN_PROVIDER_CONFIG_DEFAULT,
     AMULET_NAMESPACE_CONFIG,
-} from './utils/index.js'
-
-const logger = pino({ name: 'v1-03-parties', level: 'info' })
+    localNetGlobalSynchronizer,
+} from './utils/index.ts'
+const logger = await configureLogging()
 
 const userId = localNetStaticConfig.LOCALNET_USER_ID
 
 const sdk = await SDK.create({
     auth: TOKEN_PROVIDER_CONFIG_DEFAULT,
     ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+    synchronizerId: localNetGlobalSynchronizer,
     amulet: AMULET_NAMESPACE_CONFIG,
 })
 
@@ -530,7 +562,7 @@ logger.info('Preparing multi hosted party...')
 
 const participantEndpoints = [
     {
-        url: new URL('http://127.0.0.1:3975'),
+        url: localNetStaticConfig.LOCALNET_APP_PROVIDER_LEDGER_URL,
         tokenProviderConfig: TOKEN_PROVIDER_CONFIG_DEFAULT,
     },
 ]
@@ -602,4 +634,7 @@ logger.info(
     observingPingResult,
     'Successfully validated observing party allocation via Canton.Internal.Ping'
 )
+
+// Forcefully exit to prevent floating ledger retries from crashing the event loop
+process.exit(0)
 ```

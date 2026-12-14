@@ -3,12 +3,827 @@ title: "Splice"
 description: "Release notes and version history for Global Synchronizer software"
 ---
 
+## 0.11.0
+
+  - Summary of Breaking Changes:
+
+    | Breaking API Changes | Protocol Changes  | Daml Model Changes |
+    | :------------------- | :---------------- | :----------------- |
+    | yes                  | yes               | yes                |
+
+    Details:
+
+    - Breaking API Changes:
+
+      - Ledger API: see the Canton [3.8.0](/global-synchronizer/release-notes/canton-releases/3-8-0#breaking-changes) and [3.8.1](/global-synchronizer/release-notes/canton-releases/3-8-1#breaking-changes) release notes.
+
+    - Breaking Deployment Changes:
+
+      - Canton nodes no longer start on PostgreSQL 14, and the deprecated `splice-postgres` Helm chart has been removed. Move your databases to PostgreSQL 15 or later **before** upgrading; see the [migration guide](/global-synchronizer/production-operations/validator-postgres-migration).
+      - The participant's repair service is now disabled by default. SVs must enable it with `enableRepairCommands: true` in the `splice-participant` Helm chart.
+      - Participant Admin API authentication is now enabled by default in the Helm charts and, with `-a`, in the Docker Compose validator.
+      - The `splice-participant` Helm chart now requires `nodeIdentifier`.
+      - The Docker Compose validator's `start.sh` now deploys the Canton Wallet Gateway and the Portfolio UI by default.
+
+    - Protocol Changes:
+
+      - Canton 3.8 adds support for PV 38. A Logical Synchronizer Upgrade (LSU) is required for adopting it. See the [Canton 3.8.0 release notes](/global-synchronizer/release-notes/canton-releases/3-8-0) for details.
+
+    - Daml Model Changes:
+
+      - Token standard V2, iterated settlement: `settlementFactoryV2_settleBatchDefaultImpl` from `splice-token-standard-utils` now validates the next iteration funding passed by the executors. Registries using it should upgrade to version 2.0.2.
+      - Token standard, identifier lengths: various identifier fields are now limited to 255 characters.
+      - Bound the length of `Text` values that the Splice apps Daml code uses.
+      - All Canton Coin transactions now emit token standard V2 transaction-history events, i.e.,
+        `EventLog_HoldingsChange` events reported by the DSO party.
+      - Burn CC with a token standard transfer to the [CIP-112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md) burn account.
+      - SVs can vote to burn an amount from the unclaimed rewards pool.
+      - SVs can register dedicated synchronizers ([CIP-0132](https://github.com/canton-foundation/cips/blob/main/cip-0132/cip-0132.md)) by vote, and the new `ActivityRecorder` template records activity for their traffic purchases.
+      - Security hardening of several choices and config validations.
+
+      - These Daml changes require a Daml upgrade to the following versions:
+
+        | name | version |
+        | :--- | :--- |
+        | amulet | 0.1.26 |
+        | amuletNameService | 0.1.27 |
+        | dsoGovernance | 0.1.32 |
+        | validatorLifecycle | 0.1.10 |
+        | wallet | 0.1.27 |
+        | walletPayments | 0.1.26 |
+
+        New versions of the optional packages: `splice-token-standard-utils` 2.0.2,
+        `splice-util-featured-app-proxies` 1.2.6 and `splice-util-token-standard-wallet` 1.1.3.
+
+  - Canton: Upgrade Canton to [3.8.1](/global-synchronizer/release-notes/canton-releases/3-8-1).
+
+      - This release introduces protocol version 38. Please see the release notes for Canton [3.8.0](/global-synchronizer/release-notes/canton-releases/3-8-0) for more details.
+
+  - Participant
+
+    - **Breaking** The participant's repair service (`canton.features.enable-repair-commands`) is now disabled by default.
+      This was originally announced for 0.10.0, but the default change was blocked by a bug.
+      **SVs must enable the repair service**, as Scan's `/v0/acs/{party}` endpoint, which validators use to restore from an identities dump,
+      exports the ACS through it. To enable it, set `enableRepairCommands: true` in the `splice-participant` Helm chart
+      (see updated example `participant-values.yaml` for SVs).
+      Validators only need the repair service while restoring from an identities dump (`migrateValidatorParty`) or while running
+      repair commands such as `participant.repair.import_acs`.
+      The Docker Compose validator's `start.sh -i` enables the repair service automatically for the restore.
+
+  - Daml
+
+    - **Token standard V2, iterated settlement**: fixed a bug in `settlementFactoryV2_settleBatchDefaultImpl` from
+      `splice-token-standard-utils`. It now validates the `nextIterationFunding` that the executors
+      pass in `FinalizedAllocation`, instead of the `nextIterationFunding` stored in the allocation.
+      This fixes two bugs and changes the behavior of registries that use this default implementation:
+
+      - Allocations with a zero next iteration funding amount, e.g., `{"X": 0.0}`, could not be settled
+        via the settlement factory, although they can be created. They can be settled now.
+        Zero amounts are valid, e.g., for an authorizer that expects net incoming transfers
+        in the next iteration and thus does not need to reserve any funding.
+      - The executors' next iteration funding was not validated by the factory at all. It now rejects
+        negative amounts, and any next iteration funding for allocations that do not enable iterated settlement,
+        i.e., that have `nextIterationFunding = None`. Canton Coin already rejected both in its `Allocation_Settle`
+        choice. Other registries relying on the default implementation now reject them as well.
+
+      **Registries** that call `settlementFactoryV2_settleBatchDefaultImpl` or `fetchAndValidateAllocations`
+      from `splice-token-standard-utils`: we recommend that you upgrade to version 2.0.2 or later,
+      and make sure that your allocation implementation itself rejects negative next iteration funding amounts.
+      Without the upgrade, your registry cannot settle zero-funded allocations, and it does not validate the
+      funding passed by the executors.
+
+      The documentation of `AllocationSpecification.nextIterationFunding` now states that amounts MUST be
+      non-negative, and the documentation of the token standard V2 allocation API now states that wallets MUST
+      copy `SettlementInfo` and the transfer leg sides verbatim from the settlement request.
+      Registries MAY require an exact match.
+
+    - **Token standard, identifier lengths**: add missing limits to identifiers to avoid overly
+      long identifiers that could cause issues for wallets, apps and registries.
+
+      | Identifier | Token standard V1 | Token standard V2 | Maximum length (characters) |
+      | :--- | :--- | :--- | :--- |
+      | Settlement id | `SettlementInfo.settlementRef.id` | `SettlementInfo.id` | 255 (MUST) |
+      | Transfer leg id | `AllocationSpecification.transferLegId`, keys of `AllocationRequestView.transferLegs` | `transferLegId` of `TransferLeg` and `TransferLegSide`, including the transfer leg sides reported in `EventLog_HoldingsChange` | 255 (MUST) |
+      | Account id | n/a | `Account.id` | 255 (SHOULD) |
+      | Instrument id | `InstrumentId.id` | `InstrumentId.id` | 255 (SHOULD) |
+
+      Canton Coin enforces these limits.
+
+      **Apps** that create settlement requests MUST keep settlement ids and transfer leg ids within these limits.
+      On MainNet in the week of 2026-11-23, no ids exceeded them for Canton Coin, but V1 transfer leg ids reached 240 characters:
+      one app embeds both party ids in them, which exceeds 255 characters once the two party name hints together
+      exceed 58 characters. Apps that embed party ids in these ids should switch to a bounded format.
+      See the [usage analysis](https://github.com/canton-network/splice/pull/8644#discussion_r4740944410) for details.
+
+      **Registries** SHOULD limit account ids and instrument ids to 255 characters.
+
+    - **Bound the length of `Text` values that the Splice apps Daml code uses**.
+      No value on MainNet or DevNet in the week of 2026-11-23 exceeded these limits.
+      Apart from the transfer leg ids described above, the longest value that occurred had 149 of 255 characters.
+      Some of the limited values, e.g., the `trackingId` and the SV onboarding values, did not occur in that week.
+
+      | Where | Value | Maximum length (characters) |
+      |---|---|---|
+      | `AllocationFactory_Allocate` of Canton Coin (V1 and V2) | settlement id and transfer leg ids, see the token standard identifier lengths above | 255 |
+      | `Allocation_Settle` of Canton Coin V2 allocations | transfer leg ids of the allocation and of `extraTransferLegSides`; existing allocations with longer ids can only be withdrawn or cancelled | 255 |
+      | `AnsRules_RequestEntry` | `name` | 255 |
+      | `DsoRules_StartSvOnboarding` | `candidateName` | 255 |
+      | `DsoRules_StartSvOnboarding` | `token` (JWT characters only) | 1900 |
+      | `DsoRules_ConfirmSvOnboarding`, `DsoRules_AddSv` | `newSvName` | 255 |
+      | SV governance lock requests, including those for existing locks | SV name in the `lock-subject` metadata | 255 |
+      | `WalletAppInstall_CreateBuyTrafficRequest` | `trackingId` | 279 |
+      | `BuyTrafficRequest` template | `trackingId` | 279 |
+      | `DsoRules_RequestVote`, `DsoRules_ConfirmAction` | `newSvName`, `newSvParticipantId` and `newParticipantId` in `SRARC_AddSv` and `SRARC_ConfirmSvOnboarding` actions | 255 |
+      | `DsoRules_RequestVote`, `DsoRules_ConfirmAction` | `reason` in `SRARC_ConfirmSvOnboarding` actions, which holds the onboarding token | 1900 |
+      | `DsoRules_RequestVote`, `DsoRules_ConfirmAction` | `reason` in `SRARC_CreateUnallocatedUnclaimedActivityRecord` actions | `maxTextLength` of the `DsoRulesConfig` (default `1024`) |
+
+    - **All Canton Coin transactions now emit token standard V2 transaction-history events**, i.e.,
+      `EventLog_HoldingsChange` events reported by the DSO party. Clients can rely on these events
+      to parse the history of all Canton Coin holdings. To guarantee this, the validator app now automatically unvets Daml versions prior to those introduced
+      in Splice 0.6.11, which are the first to implement the Token Standard V2:
+
+        | name | minimum version |
+        | :--- | :--- |
+        | amulet | 0.1.21 |
+        | amuletNameService | 0.1.22 |
+        | dsoGovernance | 0.1.27 |
+        | validatorLifecycle | 0.1.8 |
+        | wallet | 0.1.22 |
+        | walletPayments | 0.1.21 |
+
+        Nodes no longer upload or vet older versions of these packages, and downgrading the Daml models
+        below these versions is no longer supported.
+
+    - Added a new template `ActivityRecorder` in `splice-amulet` to support extra activity reporting
+      by dedicated synchronizers, as specified by the
+      [CIP-0104 App Activity Recording Extension Hook](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#app-activity-recording-extension-hook).
+      Unlike the nonconsuming choice in the CIP's sketch, `ActivityRecorder_DsoRecordActivity` is consuming:
+      activity is recorded by creating a fresh `ActivityRecorder` and immediately exercising the choice on it.
+      Thereby any DSO-controlled code can record activity without first having to fetch
+      a shared, long-lived `ActivityRecorder` contract.
+
+    - **Burn CC with a token standard transfer:** CC holders can now burn CC from any token standard wallet
+      by sending a transfer to the [CIP-112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md) burn account.
+      A burn cannot be undone. The transfer completes immediately: the CC is destroyed, the transfer creates no
+      holding for the receiver, and it issues no reward coupons.
+
+      To burn CC from a wallet, send the amount to burn to the burn address
+      `cip-112_no-owner::1220000000000000000000000000000000000000000000000000000000000000abcd`
+      with the memo (the **Description** field in Splice Portfolio) `cip-112/memo:receiver.id=cip-112/burn`.
+      The burn address is a fixed party ID whose fingerprint does not correspond to any private key.
+      It cannot hold CC, and the Daml code rejects every transfer to it that is not a burn.
+
+      Wallets and apps that allow setting the receiver account (directly or via metadata) can address the burn account instead, and then use
+      any memo that does not start with `cip-<number>/memo` or `splice/memo`:
+
+      - Token Standard V2: use the receiver account `Account{owner = None, provider = None, id = "cip-112/burn"}`.
+      - Token Standard V1: use the burn address as receiver, with the metadata key `cip-112/receiver.id` set to
+        `cip-112/burn`.
+
+    - SVs can now vote to burn an amount from the unclaimed rewards pool, for example the escrowed minting
+      allowance of an SV that missed a milestone. Use the new "Burn Unclaimed Rewards" proposal type in the SV UI
+      (`SRARC_CreateUnclaimedRewardsBurnInstruction`).
+
+    - Security hardening:
+
+      - add extra assertions to the `WalletAppInstall` choices.
+
+      - `DsoRules_SetSynchronizerNodeConfig` now takes the node states of all other SVs and rejects a config
+        that newly claims a sequencer or mediator id that another SV already claims for the same synchronizer.
+        SV apps pass the node states once this version is vetted.
+
+      - `splice-wallet` now depends on `splice-util-batched-markers` and `splice-util-token-standard-wallet`.
+        The versions of these packages that validators vet now follow the voted `splice-wallet` version.
+
+      - `AmuletRules_ConvertFeaturedAppActivityMarkers` skips groups of markers whose amount rounds to zero,
+        and `ProcessRewardsV2_ProcessBatch` skips minting allowances with a non-positive amount.
+
+      - The `AmuletConfig` validation now requires a strictly positive holding fee
+        and a `RewardConfig.batchSize` larger than one.
+
+      - Add check that `Allocation` and `Holding` contract ID references are implemented
+        by the expected Amulet templates.
+
+      - The documentation of `DelegateProxy`, `WalletUserProxy`, `MergeDelegation` and `MintingDelegation` now states that
+        their choices exercise interface contracts chosen by another party with the authority of the provider, owner or beneficiary,
+        and thus rely on the confirming participants of that party not vetting packages with wrong implementations of these interfaces.
+
+    - Dedicated synchronizers ([CIP-0132](https://github.com/canton-foundation/cips/blob/main/cip-0132/cip-0132.md)):
+      the SVs can register, update and archive a dedicated synchronizer and its paymaster by vote, through the new
+      `DsoRules` actions `SRARC_RegisterSynchronizer`, `SRARC_UpdateSynchronizerRegistration` and
+      `SRARC_ArchiveSynchronizerRegistration`. A registered synchronizer's paymaster can buy traffic for it through
+      `AmuletRules_BuyMemberTraffic` or the token standard. The purchase records app and asset activity for the
+      paymaster through the `ActivityRecorder`: the purchased bytes, scaled by the activity weights the purchase gives,
+      which default to and are capped at the registration's max. A purchase that earns no activity records nothing.
+      This is only the infrastructure for recording that activity: its integration with traffic-based app rewards is
+      pending a future release.
+
+  - SV, Scan and Validator Apps
+
+    - Some database indexes of the SV, Scan, validator and wallet stores now use smaller, fixed-size keys.
+      The apps rebuild these indexes in the background after starting, without delaying the startup or blocking writes.
+      On SV nodes with a large DSO store, the rebuild can take several minutes and adds read and index-write load on the database
+      during that time.
+
+  - Scan App
+
+    - The deprecated `scan_txlog.py` script has been removed.
+    - For a token standard traffic purchase whose memo names a registered dedicated synchronizer, the transfer
+      factory endpoints (`/registry/transfer-instruction/v1/transfer-factory` and
+      `/registry/transfer-instruction/v2/transfer-factory`) now return the synchronizer's `DedicatedSynchronizer`
+      contract in the choice context under the `dedicated-synchronizer` key. The synchronizer's paymaster needs it
+      to buy traffic for the synchronizer through the token standard.
+    - Added the option to load the update history before a Scan's history start from its own bulk storage,
+      `bulkStorage.updateHistoryLoad.enabled` in the Scan Helm chart. For now, it is off by default.
+      When it is on, the Scan app stops backfilling update history from other SVs, and Scan does not
+      start unless both bulk storage buckets are configured and `bulkStorage.backfilling.enabled` is on too.
+
+    - Add `/v1/vote-requests` and `/v1/vote-requests/{tracking_cid}`, which return the open vote requests
+      with their created event blobs.
+    - Add `/v1/vote-results` and `/v1/vote-results/count`, which list and count the results of closed vote requests.
+      They replace `/v0/admin/sv/voteresults` and `/v0/admin/sv/voteresults/count`, which are now deprecated.
+      Unlike the deprecated endpoints, they only serve vote results once the Scan holds all of them since the start
+      of the network (and fail with 503 until then), and they encode them like the JSON Ledger API does, which is
+      the same on every Scan regardless of its version. Each vote result also includes the update id, record time and
+      synchronizer of the transaction that closed the vote request, and the contract id of the `DsoRules` at that time.
+      See the API documentation of `/v0/admin/sv/voteresults` for all differences.
+
+  - SV App
+
+    - Removed the legacy "Update Featured Application Metadata (use before Splice 0.10.0)" proposal option from the SV UI.
+      Use "Update Featured Application Metadata" instead. Existing votes of the old type are still displayed.
+    - The SV UI supports the votes to register, update and archive a dedicated synchronizer and its paymaster.
+
+    - `POST /v0/admin/validator/onboarding/prepare` rejects a `party_hint` that is not a valid Canton identifier with 400.
+    - Add a "Burn Unclaimed Rewards" proposal type to the SV UI.
+
+  - Validator
+
+    - **Breaking** The Docker Compose validator's `start.sh` now deploys the Canton Wallet Gateway and the Portfolio UI
+      by default, as announced in Splice 0.9.0. They are reachable at `http://walletgateway.localhost` and
+      `http://portfolio.localhost`. Pass the new `-G` flag to skip them. The `-g` flag is deprecated and has no effect.
+      The default deployment requires `LEDGER_API_AUTH_AUDIENCE` and `VALIDATOR_AUTH_AUDIENCE` in `.env` to be equal and,
+      with authentication (`-a`), `WALLET_GATEWAY_UI_CLIENT_ID` to be set; otherwise `start.sh` exits with an error.
+
+    - Fix bug causing the validator app to retry renewing transfer preapprovals that have already expired.
+      Such renewals always fail and retrying them can in some cases prevent the renewal of other preapprovals.
+
+    - Failures to vet packages during startup no longer prevent the validator app from starting. They are now
+      retried only briefly and then logged as a warning; the package vetting automation vets the packages on the
+      global synchronizer afterwards. Set `fail-on-startup-vetting-failure = true` in the validator app config to
+      fail the startup instead.
+
+    - Connecting a validator to the global synchronizer through a static sequencer URL
+      (Helm `synchronizer.connectionType: "trust-single"` or the older `useSequencerConnectionsFromScan: false` with `decentralizedSynchronizerUrl`,
+      Docker Compose `start.sh -b -q`) is now **deprecated**.
+      This configuration route may cause issues around logical synchronizer upgrades.
+      It is strongly recommended to switch to using an equivalent `bft-custom` configuration with a threshold of 1 as soon as possible.
+      To trust a single SV's sequencer when deploying via Helm,
+      use `synchronizer.connectionType: "bft-custom"` with that SV's name in `svNames` and `threshold: 1`.
+      When deploying via Docker Compose, use `start.sh -B -u <TRUSTED_SCAN_URL> -S <TRUSTED_SV_NAME> -T 1` instead of `-b -q`.
+      The `trust-single` synchronizer connection type, the `useSequencerConnectionsFromScan` and `decentralizedSynchronizerUrl` Helm values
+      of the `splice-validator` chart, and the `-b` and `-q` flags of Docker Compose's `start.sh` will be removed in Splice 0.12.0.
+
+    - The following validator API endpoints are now **deprecated** and will be removed in Splice 0.12.0.
+      Use the [Ledger API](https://docs.canton.network/appdev/deep-dives/external-signing) instead,
+      which also supports other signing schemes than Ed25519 and parties with multiple signing keys:
+
+      - `/v0/admin/external-party/topology/generate` and `/v0/admin/external-party/topology/submit`:
+        allocate the external party with `GenerateExternalPartyTopology` and `AllocateExternalParty`
+        of the `PartyManagementService`.
+      - `/v0/admin/external-party/setup-proposal/prepare-accept` and `/v0/admin/external-party/setup-proposal/submit-accept`:
+        accept the `ExternalPartySetupProposal` by preparing and executing its `ExternalPartySetupProposal_Accept` choice
+        through the `InteractiveSubmissionService`.
+      - `/v0/admin/external-party/balance`: read the external party's token standard holdings.
+
+      `/v0/admin/external-party/setup-proposal` is not deprecated.
+
+  - Helm charts and Docker images
+
+    - **Breaking** Participant Admin API authentication is now enabled by default. The `splice-participant` chart
+      now requires `adminApi.auth` (`jwksUrl`, `targetAudience` and `user`), and the `splice-validator`,
+      `splice-sv-node` and `splice-scan` charts now require the
+      `splice-app-<validator|sv>-participant-admin-api-auth` secret (or `participantClient.adminApi.auth.secretOverrides`).
+      For instructions on how to set that up please see the chapter about
+      [Configuring Authentication on your SV Node](/global-synchronizer/deployment/kubernetes-deployment#configuring-authentication-on-your-sv-node).
+      To keep running without authentication (not recommended), set `adminApi.disableAuth: true` on `splice-participant` and
+      `participantClient.adminApi.disableAuth: true` on the app charts. Setting `disableAuth: true` on `splice-participant`
+      or `splice-validator` now also disables participant Admin API authentication for that chart.
+
+    - **Breaking** `splice-topology-key-monitor`: `participant.disableAdminApiAuth` now defaults to `false`.
+      Set it to `true` if you disabled authentication on the participant Admin API.
+
+    - **Breaking** The Docker Compose validator now enables participant Admin API authentication when started with `-a`.
+      The `--enable-participant-admin-api-auth` flag of `start.sh` has been removed; pass `--disable-participant-admin-api-auth`
+      to keep running without authentication. Running with auth now requires one additional environment variable, `ADMIN_API_USER`.
+      For Auth0 users this can be set to `${VALIDATOR_AUTH_CLIENT_ID}@clients`.
+
+    - **Breaking** Canton 3.8 no longer supports PostgreSQL 14: participants, sequencers and mediators do not start
+      against a PostgreSQL 14 database. This affects Helm and Docker Compose deployments alike.
+      Upgrade your databases to PostgreSQL 15 or later before upgrading to Splice 0.11.0.
+
+    - **Breaking** The deprecated `splice-postgres` Helm chart has been removed. Run Splice against a PostgreSQL
+      instance that you provision yourself; see the [migration guide](/global-synchronizer/production-operations/validator-postgres-migration).
+
+    - `splice-participant`: new required value `nodeIdentifier`. Canton now initializes the
+      participant's identity itself, so the chart must be given the same node identifier that
+      the controlling SV or validator app expects, i.e. the previous `nodeIdentifier` of `splice-sv-node`
+      or `splice-validator`. Set it in `participant-values.yaml`.
+
+    - `splice-participant`: new value `enableAutoInit`, default `true`. Set it to `false` when the
+      participant's identity comes from elsewhere, e.g. while restoring from an identities dump or
+      when using an offline root namespace key.
+
+    - `splice-global-domain`: the value `sequencer.driver.type` is no longer required and is ignored.
+      Canton BFT is the only supported sequencer driver; you can remove `type: "cantonbft"` from your values.
+
+    - `splice-validator`: `SPLICE_APP_VALIDATOR_SCAN_ADDRESS` and `SPLICE_APP_UI_POLL_INTERVAL` are now rendered as empty
+      strings instead of `null` when `scanAddress` (not allowed with `scanClient`) or `uiPollInterval` is unset.
+      The rendered Deployments now pass `kubeconform` and other schema validation. Runtime behavior is unchanged.
+
+## 0.10.6
+
+  - Canton: Upgrade Canton to [3.7.7](/global-synchronizer/release-notes/canton-releases/3-7-7).
+
+
+    - This is a maintenance release that makes ML-DSA-65 signing generally available.
+      The next LSU after SVs have upgraded to 0.10.6 enables ML-DSA-65 support.
+      **Validators must upgrade** to 0.10.6 in order to stay connected to the global synchronizer after this LSU.
+
+    <Warning title="Important">
+      Validators using `synchronizer.connectionType: "trust-single"` (Helm) or `start.sh -b -q (Docker Compose)`:
+
+       - We strongly recommend switching to the alternative configurations below before the next LSU. Connecting a validator to the global synchronizer through a static sequencer URL may break a validator during LSUs (to the point of having to restore from backup) and is therefore actively discouraged.
+       - On Helm: Switch to using `synchronizer.connectionType: "bft-custom"` with the trusted single SV's name in `svNames` and `threshold: 1`.
+       - On Docker Compose: Use `start.sh -B -u <TRUSTED_SCAN_URL> -S <TRUSTED_SV_NAME> -T 1` instead of `-b -q`.
+       - The `trust-single` synchronizer connection type and the `-b` and `-q` flags of Docker Compose's `start.sh` will be deprecated in Splice 0.11.0 and removed in 0.12.0.
+    </Warning>
+
+  - Deployment:
+
+    - Bump nginx to 1.31.10 to consume recent security fixes in OpenSSL 3.5.10. If you pin `NGINX_VERSION` yourself, update it to 1.31.10 or later.
+
+  - SV App
+
+    - Fix sequencer pruning, which stopped on SVs whose Scan has update history from before Splice 0.10.4:
+      since 0.10.4 the SV app skipped it without a warning. Sequencers that were not pruned in the meantime are
+      pruned again after the upgrade.
+
+    - Add new config option `static-parameters-overrides` that overrides static synchronizer
+      parameters such as `required-signing-algorithm-specs` and `required-signing-key-specs` when the SV app initializes a new sequencer.
+      Set it (via an `ADDITIONAL_CONFIG_*`) on `local-synchronizer-nodes.successor` for a logical synchronizer upgrade, and on `local-synchronizer-nodes.current` for a roll-forward upgrade.
+      Only use this in agreement with **all** other SVs: all SVs must set identical values, as clients reject sequencers whose static parameters differ from the others'.
+
+## 0.10.5
+
+    - Canton: Upgrade Canton to [3.7.6](/global-synchronizer/release-notes/canton-releases/3-7-6).
+
+## 0.10.4
+
+    - Canton: Upgrade Canton to [3.7.5](/global-synchronizer/release-notes/canton-releases/3-7-5).
+
+    - Scan App
+
+      - Removed the internal `/v0/transfer-command-counter/{party}` and `/v0/transfer-command/status` endpoints.
+        Most of the deprecated TransferCommand functionality has already been removed in splice 0.8.0, this removes
+        the remaining parts.
+      - Removed the deprecated `/v0/amulet-config-for-round` endpoint. Use the `transferConfigUsd` and `amuletPrice`
+        fields of the `OpenMiningRound` contracts returned by `/v0/open-and-issuing-mining-rounds` instead.
+      - The `DeleteCorruptAcsSnapshotTrigger` is removed because it is obsolete.
+      - Scan switches its update history to tables partitioned by record time. On the first start, a database migration
+        renames the existing update history tables to `*_legacy` (no data is copied) and creates the new tables.
+        An SV that joins after the switch cannot backfill update history from other SVs until a later release.
+
+    - Validator App
+
+      - Removed the `/v0/scan-proxy/transfer-command-counter/{party}` and `/v0/scan-proxy/transfer-command/status`
+        endpoints. Most of the deprecated TransferCommand functionality has already been removed in splice 0.8.0,
+        this removes the remaining parts.
+
+    - Topology Key Monitor
+
+      - Added support for participant admin API auth. See the [documentation](/global-synchronizer/production-operations/topology-key-monitor#participant-admin-api-authentication)
+        for instructions on how to enable it on the participant and topology key monitor Helm charts.
+        Note that admin API auth will be enabled by default starting from Splice 0.11.0.
+
+## 0.10.3
+
+    - Canton: Upgrade Canton to [3.7.4](/global-synchronizer/release-notes/canton-releases/3-7-4).
+
+    - Scan App
+
+      - New ACS snapshot pruning, off by default. With `canton.scan-apps.scan-app.pruning.snapshots.enabled = true` (Helm
+        value `pruning.snapshots.enabled`) and a finite analyzable time window, Scan deletes the ACS snapshots stored in
+        per-snapshot tables that are older than the window, except the daily snapshot that bulk storage exports. Later
+        releases will extend this setting to the daily snapshots once they are in bulk storage.
+        ACS snapshot queries with `record_time_match=exact` for a time whose snapshot was pruned then return `not found`.
+      - Added an optional `daml_value_encoding` field to the requests of `/v2/state/acs` and `/v2/holdings/state`.
+        It defaults to `compact_json`, which is what these endpoints returned so far.
+      - Added the `ledger_api_json` option to the `DamlValueEncoding` enum, used by the `daml_value_encoding`
+        parameter of the update history and event history endpoints.
+        It encodes Daml values like the JSON Ledger API (v2) does. The encoding is identical to the existing
+        `compact_json`, with two differences: numeric values are encoded differently ("0E-10" vs "0.0000000000"),
+        and it omits trailing `null` fields of Daml records. The latter is important: with `compact_json`,
+        a Daml upgrade that adds new optional fields to templates caused old values to be returned with those
+        fields included in the JSON object (as `null`), so the returned JSON depends on the Scan version.
+        The new `ledger_api_json` encoding returns the same JSON regardless of the Scan version.
+        `compact_json` remains the default for now. All users are advised to switch to the new encoding:
+
+        - The `ledger_api_json` encoding will become the new default in a future release, replacing `compact_json`.
+        - In the coming months, Scan will start serving updates in bulk, and historical data more than a few weeks old
+          will be available only in bulk. The bulk data will not support the `compact_json` encoding.
+
+    - SV App
+
+      - Joining SVs now download the DSO party ACS and sequencer onboarding state from their sponsor as files
+        instead of keeping the responses in the SV app's memory, reducing SV app memory usage for large
+        snapshots. SVs that restrict SV app ingress must allow other SVs to reach the new
+        `/v0/onboard/sv/party-migration/prepare`, `/v0/onboard/sv/sequencer/prepare` and
+        `/v0/onboard/sv/download/{id}` endpoints, which are tagged `x-external-audience: svs`.
+        Interrupted downloads resume where they stopped. Proxies between SVs must pass through the
+        `Repr-Digest` response header, which the joining SV uses to verify the snapshot. They should also
+        pass through the `Range` and `Content-Range` headers; otherwise, interrupted downloads start again
+        from the beginning.
+
+    - Deployment
+
+      - SV onboarding snapshots are kept in `canton.sv-apps.sv.onboarding-snapshots.directory`, a new required setting
+        that must point to persistent storage. The SV Helm chart now always creates a dedicated 35 GiB
+        `onboardingSnapshotsPvc` for it, mounted at `/onboarding-snapshots`.
+      - The Postgres images used by the Docker Compose deployments and by the Helm `pg-init` init containers are bumped
+        to `postgres:18.7-trixie`, and the `splice-postgres` chart to `postgres:14.25-trixie`. If you run the Compose
+        Postgres or the `splice-postgres` chart, recreate the Postgres container to pick up the new version.
+      - App Helm charts and the validator compose now support participant Admin API authentication. Until 0.11.0, it is opt-in
+        and requires additional setup in the auth provider. From 0.11.0 it will be enabled by default and require an explicit
+        opt-out configuration to keep running without it. It is strongly encouraged to configure it as soon as possible.
+        Please see the [k8s deployment](/global-synchronizer/deployment/validator-kubernetes#configuring-authentication)
+        and [docker compose deployment](/global-synchronizer/deployment/validator-docker-compose#configuring-authentication)
+        docs for more information on how to set it up.
+        For SV deployment look [here](/global-synchronizer/deployment/kubernetes-deployment#configuring-authentication).
+      - As a mitigation for CVE-2026-114938, the Helm charts and Docker Compose setups now pass
+        `-XX:-UseBASE64Intrinsics` to the JVM by default, disabling the JVM's Base64 intrinsics.
+        If you override `defaultJvmOptions` in Helm, or set `PARTICIPANT_JVM_OPTS` / `VALIDATOR_JVM_OPTS`
+        in Docker Compose, add `-XX:-UseBASE64Intrinsics` to your JVM options yourself.
+      - Docker Compose: Bump nginx to 1.31.9, which includes the fixes for CVE-2026-123633 and CVE-2026-123007.
+        This matters only for validator and LocalNet Compose deployments whose nginx is reachable from outside the host (e.g., validators started with `-E`),
+        which our docs explicitly recommend against. If you pin `NGINX_VERSION` yourself, update it to 1.31.9 or later.
+
+## 0.10.2
+
+  - Canton: Upgrade Canton to [3.7.3](/global-synchronizer/release-notes/canton-releases/3-7-3).
+
+  - Scan App
+
+    - `/v0/events` responses now include two new per-event fields:
+
+      - `asset_activity_records`: asset-side activity records (CIP-104). Omitted from JSON when there is no asset activity.
+      - `submitting_app_provider`: the submitting app provider party identifier when the submitter is a featured app. Omitted from JSON when absent.
+
+    - CIP-104 v1.1 populates four optional fields on `OpenMiningRoundSummary`:
+      `optIssuancePerFeaturedAppRewardCoupon`, `optUnclaimedAppRewards`,
+      `optIssuancePerFeaturedAssetRewardCoupon`, and
+      `optTotalFeaturedAssetRewardCoupons`. The two `*Asset*` fields carry
+      the asset-side issuance ratio and the total featured-asset reward
+      coupons.
+
+    - Explorer operators:
+
+      Because featured-app and featured-asset activity now have separate
+      issuance ratios, explorers should ingest the new `*Asset*` fields
+      alongside the existing app-activity ones; explorers that only read the
+      app-activity fields will under-report total app rewards minted.
+
+    - Changed `/v0/internal/reward-accounting-process/rounds/{round_number}/activity-totals` to include additional fields.
+
+    - Added `POST /v0/reward-coupons-v2-disclosures`, which returns base64-encoded
+      created event blobs for active `Splice.Amulet:RewardCouponV2` contracts (up to
+      100 contract IDs per request) for use by external reward-sharing automation.
+
+  - SV App
+
+    - Removed the remaining CometBFT support from the SV app and UI, including the
+      `/v0/admin/domain/cometbft/{status,json-rpc,debug}` endpoints, the
+      `splice_sv_cometbft_*` metrics and the CometBFT debug tab in the SV UI.
+
+    - Added support for the CIP-104 v1.1 (TBAR) governance changes:
+
+      - The amended activity record computation is only used for rounds opening at or after
+        the time set for the switch-over key `cip-104/use-amended-calculation-after`
+        in `svOperationsSwitchOverTimes` of the DSO rules configuration.
+        SVs activate it with a "Set Decentralized Synchronizer Operations (DSO) Rules Configuration" vote.
+
+      - The "Set Amulet Rules Configuration" vote request now supports setting the new
+        Amulet configuration parameters `extraFeaturedAssetActivityWeight` (default `0.2`),
+        `maxExtraFeaturedAssetActivityWeightPerAsset` (default `0.1`), and
+        `dsoAppActivityWeight` (default `0.1`). Leave a parameter blank to use its default.
+
+      - The "Feature Application" vote request now supports setting all featured app metadata:
+        app category (basic featured app, featured asset-moving app, or featured asset),
+        app operations parties, and app composition weight.
+
+      - Added the vote request type "Update Featured Application Metadata (use with Splice 0.10.0 and later)"
+        to change the metadata of an already featured app.
+        Once the vote is accepted, SV app automation applies the change to the app's featured app right;
+        if that does not happen before the vote request timeout, the change expires and is discarded.
+        The older "Update Featured Application Metadata (use before Splice 0.10.0)" vote request type
+        can only change the app composition weight, and will be removed in Splice 0.11.0.
+
+      - The SV app rejects creating a vote request to feature an app or update its metadata if:
+
+        - the provider is already featured (when featuring an app),
+        - the app operations parties contain duplicates or the provider itself, or
+        - one of the app operations parties is already the provider or an app operations party
+          of another featured app.
+
+        The SV UI already flags the first two conditions while filling in the form,
+        and additionally warns if one of the app operations parties is used in another pending vote request.
+
+  - Helm charts and Docker images
+
+    - Removed the remaining CometBFT support including the cometbft Helm charts, docker images and unused `splice-info` values.
+
+## 0.10.1
+
+  - Canton: Upgrade Canton to [3.7.2](/global-synchronizer/release-notes/canton-releases/3-7-2).
+
+  - Docker images
+
+    - Upgrade base image to 1.0.19
+
+  - Helm charts
+
+    - The default `initImageName` of the `pg-init` init containers, and the image of the postgres-exporter init container,
+      are now `postgres:18.6-trixie`, pinned by digest, instead of `postgres:14`. PostgreSQL 14 reaches end of life on
+      2026-11-12. The init containers only use `psql`, which works with any supported server version.
+
+  - Validator App
+
+    - `synchronizer-topology.num-parties` metric now includes also parties not hosted on any participant. This also fixes an issue where those were deducted from the metric on update,
+      but then inconsistently added back in an app restart.
+    - Wallet sweeps can now use token standard transfers by setting `use-token-standard-transfer = true`
+      (helm: `useTokenStandardTransfer: true`) in the sweep config. The transfer completes directly if the receiver
+      has a transfer preapproval, otherwise it creates a transfer instruction that the receiver must accept.
+
+
+## 0.10.0
+
+  - Summary of Breaking Changes:
+
+    | Breaking API Changes | Protocol Changes  | Daml Model Changes |
+    | :------------------- | :---------------- | :----------------- |
+    | yes                  | yes               | yes                |
+
+    Details:
+
+    - Breaking API Changes:
+
+      - Various Scan and SV App endpoints now have a `maxItems` bound of 1000; requests exceeding it are rejected with a 400 status code (full list below).
+      - Downloading a participant's private keys via its admin API is now disabled by default. This affects, among other things, taking identity dumps through the validator app.
+      - The repair service of participants (`canton.features.enable-repair-commands`) is now disabled by default. This affects, among other things, ACS imports.
+      - Token Standard: `requestedAt` must now be within 24 hours of submission.
+
+    - Breaking Deployment Changes:
+
+      - When auth is disabled, setting `allowedOrigins` in the `splice-validator` Helm chart is now mandatory.
+      - The Docker Compose deployments (validator, sv and localnet) now set the default Postgres version to 18.
+      - All host ports published by LocalNet are now bound to `127.0.0.1` instead of all interfaces.
+      - The Grafana dashboards in the release bundle now use the V2 resource format.
+
+    - Protocol Changes:
+
+      - Canton release 3.7 adds support for PV 37. A Logical Synchronizer Upgrade (LSU) is required for adopting it. Please see [Canton 3.7.0 release notes](https://docs.canton.network/global-synchronizer/release-notes/canton-releases/3-7-0) for more details.
+
+    - Daml Model Changes:
+
+      - **Add governance locks**, which implement on-chain enforcement of Featured App (FA) and Super Validator (SV)
+        locking as specified in [CIP-127](https://github.com/canton-foundation/cips/blob/main/cip-0127/cip-0127.md).
+        This release implements the following increments of the
+        [CIP-127 incremental delivery plan](https://github.com/canton-foundation/cips/blob/main/cip-0127/cip-0127.md#incremental-delivery-plan):
+
+        - Increment 1, compatibility mode for SV and FA locks: wallets create and manage locks via token standard
+          V1 and V2 transfers to the lock manager party, as described in the
+          [compatibility mode section](https://github.com/canton-foundation/cips/blob/main/cip-0127/cip-0127.md#compatibility-mode).
+
+        - Increment 2, provisional FA locks: the Daml model supports provisional FA locks and their conversion
+          into full FA locks via `DsoRules_GovernanceLock_ConvertProvisionalFeaturedAppLock`.
+
+        Locks with custom controllers (Increment 3) are not yet supported. All locks are controlled by their owner.
+
+      - Add an optional `governanceLockConfig` field to `AmuletConfig` with the minimum lock amount (default 10,000 CC)
+        and the vesting durations for SV locks (default 365.25 days) and FA locks (default 60 days).
+
+      - Add optional `appKind` and `opsParties` fields to `FeaturedAppRight` as
+        specified in
+        [CIP-104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md).
+        The new `FeaturedAppRight_UpdateConfig` choice patches the `appKind`, `activityWeight` and `opsParties`
+        fields of a featured app right and supersedes the now deprecated `FeaturedAppRight_Update`.
+
+      - Changed `WalletAppInstall_FeaturedAppRights_SelfGrant` and `AmuletRules_DevNet_FeatureApp` to allow setting `activityWeight`, `appKind`, and `opsParties`.
+
+      - Add `SRARC_CreateFeaturedAppConfigUpdateInstruction` vote action, which
+        updates the config of one or more featured app rights.
+
+      - Add optional fields to `RewardConfig` in `AmuletConfig`:
+        `extraFeaturedAssetActivityWeight` (default 0.2),
+        `maxExtraFeaturedAssetActivityWeightPerAsset` (default 0.1) and
+        `dsoAppActivityWeight` (default 0.1).
+
+      - Once CIP-104 is enabled, the issuance per featured app activity, and
+        issuance per featured asset activity of a round will be computed
+        off-ledger, and these values will be added to `IssuingMiningRound` so
+        that explorers and other third-party apps can learn about the round's
+        mint/burn ratio for asset activity.
+
+      - **Implement traffic purchases via token standard transfers:** a V1 or V2 token standard transfer to the receiver party
+        `splice_traffic-manager::1220000000000000000000000000000000000000000000000000000000000000abcd`
+        with the memo set to `splice/memo:member-id=<member>&synchronizer-id=<synchronizer>&migration-id=<int>[&forfeit-validator-reward-coupon=<true|false>]`
+        burns the full transfer `amount` and creates a `MemberTraffic` contract instead of transferring amulet.
+        The purchased traffic is calculated from the CC price and traffic price in the referenced `ExternalPartyConfigState`
+        and rounded down to whole bytes.
+        Any sub-byte remainder is also burned. Purchases below the minimum traffic top-up amount are rejected.
+        By default, the transaction must be executed within about 10 minutes after it is prepared
+        due to its dependency on the `OpenMiningRound` contract of the current round.
+        If you need more time, set the optional `forfeit-validator-reward-coupon` memo key to `true` to skip the validator reward coupon for the traffic burn.
+
+      - Traffic purchases, including those made through `AmuletRules_BuyMemberTraffic`, now include the purchased
+        traffic in bytes and the memo in the `splice.lfdecentralizedtrust.org/reason` of their burn and transaction metadata:
+        `splice/memo:purchased-traffic-bytes=<int>&member-id=<member>&synchronizer-id=<synchronizer>&migration-id=<int>`
+
+      - Added three new fields: `trafficPrice`, `supportedSynchronizerIds` and
+        `minTrafficTopupAmount` to `ExternalPartyConfigState`.
+
+      - Forbid using `splice/memo` or `cip-[0-9]*/memo` as the prefix of a normal token standard transfer
+        to avoid confusion with the special transfers introduced for governance locks and traffic purchases.
+
+      - Token Standard **Breaking**: `requestedAt` must now be within 24 hours of submission, where previously it only had to be in the past.
+        This applies to the Amulet transfer and allocation factories and to governance lock requests, and matches the 24 hour signing delay introduced in CIP-107.
+
+      - These changes require a Daml upgrade to the following versions:
+
+        | name | version |
+        | :--- | :--- |
+        | amulet | 0.1.25 |
+        | amuletNameService | 0.1.26 |
+        | dsoGovernance | 0.1.31 |
+        | validatorLifecycle | 0.1.10 |
+        | wallet | 0.1.26 |
+        | walletPayments | 0.1.25 |
+
+  - Upgrade Canton to [3.7.1](/global-synchronizer/release-notes/canton-releases/3-7-1).
+
+      - This release introduces protocol version 37. Please see the release notes for Canton [3.7.0](/global-synchronizer/release-notes/canton-releases/3-7-0) for more details.
+      - This release contains various security improvements as well as dependency upgrades.
+
+  - Validator
+
+    - **Breaking** When auth is disabled, setting `allowedOrigins` in the `splice-validator` Helm chart is mandatory.
+      The Docker Compose validator deployment sets it automatically.
+
+    - Add `/v1/scan-proxy/dso`, which serves the DSO information from Scan's `/v1/dso`.
+      `/v0/scan-proxy/dso` is deprecated: it fails when the validator is connected to more than one Scan
+      instance, as the `sv_user` and `sv_party_id` fields differ between Scan instances.
+
+    - The validator now starts automation for external parties with keys embedded in a
+      `PartyToParticipant` mapping by default. The prior behavior can
+      be restored with the
+      `canton.validator-apps.validator_backend.support-embedded-party-signing-keys = false` but it is recommended to instead make sure that the
+      `ValidatorRight` contracts are [configured such that they won't start automation](https://docs.canton.network/global-synchronizer/production-operations/scalability#bypassing-the-limit).
+
+  - Health checks of Canton nodes
+
+    - The health checks of all Canton nodes (participant, sequencer and mediator) now use Canton's HTTP health endpoints
+      (`/health/live` and `/health/ready`) instead of the gRPC health service. This affects:
+
+      - Helm charts: the liveness and readiness probes of `splice-participant` and `splice-global-domain`.
+        The charts enable the HTTP health endpoints on port 5071 through the `ADDITIONAL_CONFIG_HTTP_HEALTH_SERVER` environment variable.
+        Set `httpHealthProbes: false` to restore the previous gRPC probes.
+      - Docker images: the `HEALTHCHECK` of `canton-participant` and `canton-domain`.
+        The `canton-participant` healthcheck expects the HTTP health endpoints on port 5071, which the Docker Compose deployments enable.
+        If you run the `canton-participant` image with your own deployment, set
+        `ADDITIONAL_CONFIG_HTTP_HEALTH_SERVER=canton.participants.participant.monitoring.http-health-server.port=5071`.
+        The `canton-domain` image serves the HTTP health endpoints on ports 5071 (mediator) and 5072 (sequencer).
+        The gRPC health service on port 5061 (5061 and 5062 for `canton-domain`) remains available.
+      - Docker Compose deployments: the participant in the validator and SV deployments, the synchronizer node in the SV deployment,
+        and the `canton` container in LocalNet.
+
+      Liveness is unchanged. Readiness, however, now only reports ready once the node has completed its database migrations and initialized its storage.
+      Previously, nodes reported ready while database migrations were still running, even though they could not serve any requests yet.
+      After an upgrade with long-running database migrations, nodes therefore stay not ready (Kubernetes) or unhealthy (Docker) for the duration of the migrations.
+      If you use tooling that waits for readiness, you may need to increase its timeouts, for example:
+
+      - `helm install` and `helm upgrade` with `--wait` (default `--timeout` is 5 minutes)
+      - the `progressDeadlineSeconds` of Kubernetes Deployments (default is 10 minutes), as observed by `kubectl rollout status` or GitOps tools
+      - `docker compose up --wait` (including the `-w` flag of the `start.sh` scripts of the Docker Compose deployments),
+        and services that depend on Canton containers with `condition: service_healthy`.
+        The Docker images use a `HEALTHCHECK` start period of 10 minutes, so containers report unhealthy if migrations take longer,
+        and report healthy again once the migrations are done.
+
+  - Docker Compose deployments and LocalNet
+
+    - **Breaking** The Docker Compose deployments (validator, sv and localnet) now set the default Postgres version to 18.
+      Additionally, due to [upstream image's changes](https://github.com/docker-library/postgres/pull/1259) the data volume is now mounted to `/var/lib/postgresql` instead of `/var/lib/postgresql/data`.
+      You should [upgrade](https://docs.canton.network/global-synchronizer/production-operations/validator-postgres-migration),
+      as the previous default (14) is reaching end-of-life on November 12, 2026 and won't be supported by Splice nor receive updates from upstream Postgres.
+      If you cannot yet upgrade, you must restore the previous volume in `compose.yaml` AND change the Postgres version in the `.env` file back to `14.24-trixie@sha256:8ab94f61668dc73bbab4dc13273ff2fc37e635536af62aef5306a49a9682a446`.
+
+    - The nginx containers of the Docker Compose deployments (validator, sv and localnet) now use the `nginx/nginx-unprivileged` image.
+      The nginx process runs as a non-root user and listens on container port 8080 instead of 80.
+      The published host ports are unchanged. If you use a custom `nginx.conf`, update its `listen` ports to 8080
+      and set `pid /tmp/nginx.pid;` so the unprivileged user can write the pid file.
+
+    - **Breaking** All host ports published by LocalNet (Postgres, the participant Ledger, Admin and JSON APIs,
+      the validator admin APIs and the Swagger UI) are now bound to `127.0.0.1` instead of all interfaces.
+      These services use default credentials or no authentication, so they must not be reachable from the network.
+      To expose them on another interface, set `HOST_BIND_IP` (as already supported for the web UIs), for example `HOST_BIND_IP=0.0.0.0`.
+
+  - Participant
+
+    - **Breaking** Downloading the participant's private keys via its admin API is now disabled by default.
+      For participants that do not use KMS, this breaks participant identities dumps, including periodic backups
+      (`participantIdentitiesBackup`), the validator's `/v0/admin/participant/identities` endpoint, and SV identities dumps.
+      To re-enable them, set `enableKeyDownload: true` in the `splice-participant` Helm chart,
+      pass `--enable-key-download` to the Docker Compose validator's `start.sh`,
+      or set `canton.parameters.enable-key-download = yes` in the participant's Canton configuration.
+      Participants that use KMS are not affected, as their identities dumps do not include private keys.
+
+    - **Breaking** The participant's repair service (`canton.features.enable-repair-commands`) is now disabled by default.
+      **SVs must enable it**, as Scan's `/v0/acs/{party}` endpoint, which validators use to restore from an identities dump,
+      exports the ACS through it. To enable it, set `enableRepairCommands: true` in the `splice-participant` Helm chart
+      (see updated example `participant-values.yaml` for SVs).
+      Validators only need it while restoring from an identities dump (`migrateValidatorParty`) or while running
+      repair commands such as `participant.repair.import_acs`.
+      The Docker Compose validator's `start.sh -i` enables the repair service automatically for the restore.
+
+  - Scan App
+
+    - The following request fields now have a `maxItems` bound of 1000; requests exceeding it are rejected with a 400 status code:
+
+      - `/v0/open-and-issuing-mining-rounds`: `cached_open_mining_round_contract_ids`, `cached_issuing_round_contract_ids`
+      - `/v2/state/acs`: `party_ids`, `templates`
+      - `/v2/holdings/state`: `owner_party_ids`
+      - `/v0/holdings/summary`, `/v1/holdings/summary`: `owner_party_ids`
+      - `/v0/voterequest`: `vote_request_contract_ids`
+      - `/v0/validators/validator-faucets`: `validator_ids`
+
+    - Add `/v1/dso`, which returns the same DSO information as `/v0/dso` without the
+      `sv_user` and `sv_party_id` fields of the SV operating the Scan instance, so that
+      responses match across Scan instances. `/v0/dso` is now deprecated.
+
+    - Add `/v0/sv-info`, which returns the `sv_user` and `sv_party_id` of the SV operating the Scan instance.
+
+  - SV App
+
+    - The following request fields now have a `maxItems` bound of 1000; requests exceeding it are rejected with a 400 status code:
+
+      - `/v0/admin/sv/voterequest`: `vote_request_contract_ids`
+
+  - Grafana
+
+    - **Breaking**: The Grafana dashboards in the release bundle now use the V2 resource format.
+      Upgrade to Grafana 13 or newer before importing them.
+      Dashboard UIDs are unchanged, so existing dashboard links will keep working.
+
+  - Docker images
+
+    - Upgrade base image to 1.0.18
+
+  - Deployment
+
+    - Added the [`splice-topology-key-monitor` Helm chart](/global-synchronizer/production-operations/topology-key-monitor), which logs a warning for every topology transaction that is signed by any key configured in the chart.
+
+## 0.9.4
+
+  - Upgrade Canton to [3.6.4](/global-synchronizer/release-notes/canton-releases/3-6-4).
+
+      - This patch release updates the canton docker base image. It includes the updated version of CA CERT that excludes the compromised eMudhra root certificates.
+
+  - Update the splice docker base image. It includes the updated version of CA CERT that excludes the compromised eMudhra root certificates.
+
+  - Validator app
+
+      - Support starting validator automation (e.g. minting delegations) for external parties that have keys embedded in a `PartyToParticipant` mapping
+        but no dedicated `PartyToKeyMapping`.  This must be enabled through `canton.validator-apps.validator_backend.support-embedded-party-signing-keys = true`.
+        If you relied on not running automation for those parties it is recommended to instead make sure that the
+        `ValidatorRight` contracts are [configured such that they won't start automation](https://docs.canton.network/global-synchronizer/production-operations/scalability#bypassing-the-limit).
+
+## 0.9.3
+
+  - Upgrade Canton to [3.6.3](/global-synchronizer/release-notes/canton-releases/3-6-3).
+
+      - This patch release fixes slow topology store lookups on Postgres that could cause high participant database load and make the ACS commitment processor fall behind on large topology states.
+
+## 0.9.2
+
+  - Upgrade Canton to [3.6.2](/global-synchronizer/release-notes/canton-releases/3-6-2).
+
+      - This patch release of Canton fixes a slow Ledger API query that could stall the initialization of the ACS commitment processor in Canton 3.6.1 by using index lookups.
+
 ## 0.9.1
 
   - This release remains on Canton 3.6.1
 
   - SV UI
-  
+
       - Fixed minor bugs related to date validation.
 
 ## 0.9.0
@@ -981,7 +1796,7 @@ Note: 0.8.2 is skipped as it packaged a broken `splice-node` executable in the r
   - Daml
 
     - Add `RewardCouponV2` to represent rewards available from traffic-based app rewards that are computed
-      by the SV apps off-ledger as described in [CIP 104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md>).
+      by the SV apps off-ledger as described in [CIP 104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md).
       They are created in an efficient batched fashion once per-round for every party that is eligible for traffic-based app rewards.
       In contrast to the existing reward coupons, these new coupons are using time based expiry, and can be minted by default up to 36h after their creation,
       thereby allowing their beneficiaries to batch the minting to save traffic costs.
@@ -1504,7 +2319,7 @@ The validator APIs `/v0/admin/external-party/transfer-preapproval/prepare-send` 
 ## 0.5.14
 
 - Participant
-  - Increase default retention parameters of the [session encryption keys cache](https://docs.digitalasset.com/operate/3.4/howtos/optimize/session_keys.html#configure-session-keys). Most notably, increase the lifetime of session encryption keys from 10 minutes to 1 hour, to improve performance and reduce (KMS) costs throughout the network. This change has no practical security implication for participants that are not using an external KMS: in this case the main (asymmetric) encryption keys are usually already available in memory (in addition to being stored inside the participant database). We encourage operators of KMS-enabled participants to review the updated sections on KMS usage for validator participants and SV participants for more pointers about the security impact of session key caching and ways to tweak the relevant parameters to individual needs.
+  - Increase default retention parameters of the [session encryption keys cache](/global-synchronizer/production-operations/key-management#configure-session-keys). Most notably, increase the lifetime of session encryption keys from 10 minutes to 1 hour, to improve performance and reduce (KMS) costs throughout the network. This change has no practical security implication for participants that are not using an external KMS: in this case the main (asymmetric) encryption keys are usually already available in memory (in addition to being stored inside the participant database). We encourage operators of KMS-enabled participants to review the updated sections on KMS usage for validator participants and SV participants for more pointers about the security impact of session key caching and ways to tweak the relevant parameters to individual needs.
 - SV app
   - Improve the automation for converting featured app activity markers to handle batches of markers for nodes that have not vetted the same version of the amulet package.
 - Validator app
@@ -1542,7 +2357,7 @@ The validator APIs `/v0/admin/external-party/transfer-preapproval/prepare-send` 
 
   - Sequencer Inspection Service
 
-    A new service is available on the Admin API of the sequencer. It provides an RPC that allows to query for traffic summaries of sequenced events. Refer to the [traffic documentation](https://docs.digitalasset.com/subnet/3.4/howtos/operate/traffic.html) for more details.
+    A new service is available on the Admin API of the sequencer. It provides an RPC that allows to query for traffic summaries of sequenced events. Refer to the [traffic documentation](/global-synchronizer/extension-synchronizers/synchronizer-operations#sequencer-traffic-management) for more details.
 
   - Minor Improvements
 
@@ -1880,7 +2695,7 @@ Note: 0.4.24 was published incorrectly and should be skipped in favor of 0.4.25.
 
 - Daml
   - Added the `splice-util-token-standard-wallet.dar` package that provides support for implementing auto-merging of holdings and airdrop campaigns, as explained in `holding_utxo_management`. The package is optional and not uploaded by default to a validator node.
-  - Extended the `splice-util-featured-app-proxies.dar` package to support executing batch/bulk transfers of Canton Network token standard tokens, both for featured and unfeatured apps.
+  - Extended the `splice-util-featured-app-proxies.dar` package to support executing [batch/bulk transfers](/sdks-tools/api-reference/splice-daml/splice-util-featured-app-proxies/splice-util-featuredapp-walletuserproxy#type-splice-util-featuredapp-walletuserproxy-walletuserproxybatchtransfer-93002) of Canton Network token standard tokens, both for featured and unfeatured apps.
 - Performance improvements
   - Scan
 
@@ -1986,7 +2801,7 @@ Note: 0.4.24 was published incorrectly and should be skipped in favor of 0.4.25.
 
 2.  **App devs whose app predicts holding fees on transfers** must adjust their code to no longer expect any holding fees once this Daml change gets voted in.
 
-    The simplest option is to make your code independent of whether the change was voted in by removing the prediction of holding fees. You can instead extract the actual holding fees charged from the transfer transaction itself; i.e., using the "holdingFees" field of the `TransferSummary` in the "summary" field of the `TransferResult`.
+    The simplest option is to make your code independent of whether the change was voted in by removing the prediction of holding fees. You can instead extract the actual holding fees charged from the transfer transaction itself; i.e., using the ["holdingFees"](/sdks-tools/api-reference/splice-daml/splice-amulet/splice-amuletrules#type-splice-amuletrules-transfersummary-17366) field of the `TransferSummary` in the ["summary" field](/sdks-tools/api-reference/splice-daml/splice-amulet/splice-amuletrules#type-splice-amuletrules-transferresult-93164) of the `TransferResult`.
 </Warning>
 
 - Daml
@@ -2028,7 +2843,7 @@ Note: 0.4.24 was published incorrectly and should be skipped in favor of 0.4.25.
 ## 0.4.16
 
 - Daml
-  - Add the `splice-util-featured-app-proxies` package to simplify the creation of featured app activity markers for token standard actions. This is a utility package that is not uploaded by default to a validator node. An example use-case for this package is an exchange that wants to [earn app rewards on deposits and withdrawals](https://docs.digitalasset.com/integrate/devnet/exchange-integration/extensions.html) of CN token standard tokens.
+  - Add the `splice-util-featured-app-proxies` package to simplify the creation of featured app activity markers for token standard actions. This is a utility package that is not uploaded by default to a validator node. An example use-case for this package is an exchange that wants to [earn app rewards on deposits and withdrawals](/sdks-tools/api-reference/splice-daml-apis#how-to-earn-featured-app-rewards-for-wallet-user-activity) of CN token standard tokens.
 - Docs
   - SV
     - Document process for ignoring party IDs for reward expiry automation that is currently recommended after each Daml upgrade, to reduce the impact of validators that are unable to complete the Daml upgrade due to being on an outdated version of Splice.
@@ -2187,7 +3002,7 @@ Note: 0.4.6 had a bug and should be skipped in favor of 0.4.7 which fixed a bug 
     The relevant documentation is updated at `sv-helm`.
 - Scan
   - Fix [bug \#1252](https://github.com/canton-network/splice/issues/1252): populate the token metadata total supply using the aggregates used for closed rounds. The data used corresponds to the data served by the `/v0/total-amulet-balance` endpoint in `app_dev_scan_api` for the latest closed round.
-  - Fix [bug \#1280](https://github.com/canton-network/splice/pull/1280): `record_time` in Scan API `/updates` is now right-padded to 6 digits (microseconds).
+  - Fix [bug \#1280](https://github.com/canton-network/splice/issues/1280): `record_time` in Scan API `/updates` is now right-padded to 6 digits (microseconds).
 - Validator
   - Fix a bug where sweeps through transfer preapprovals failed with a `CONTRACT_NOT_FOUND` error if the transfer preapproval provider party (usually the validator operator) of the receiver is featured.
 - Splice
@@ -2355,7 +3170,7 @@ Note: 0.4.6 had a bug and should be skipped in favor of 0.4.7 which fixed a bug 
 - Docs
 
   - Improve the application development documentation to better explain the available APIs and how to use them.
-  - Add relevant links to the new application developer documentation pages published by Digital Asset at [https://docs.digitalasset.com/build/3.4/](https://docs.digitalasset.com/build/3.4/).
+  - Add relevant links to the new application developer documentation pages published by Digital Asset in the [App Development documentation](/appdev/get-started/choose-your-path).
   - Fixed docker-compose docs around migrating from a non-authenticated validator to an authenticated validator. A complete wipe of the validator database is not required, as opposed to what the docs previously stated. See the relevant section on authenticated docker-compose validators.
 
 ## 0.4.3
@@ -3057,7 +3872,7 @@ Note: This release must be applied through the `Synchronizer Upgrades with Downt
     | walletPayments     | 0.1.4   |
 - Deployment
   - Added an `livenessProbeInitialDelaySeconds` parameter to all helm charts.
-  - Helm charts that deploy a frontend (`cn-scan`, `cn-validator`, `cn-sv-node`, and `cn-splitwell-web-ui`) now accept a new parameter, `spliceInstanceNames`, to configure network-specific terminology. The correct values should be consumed from the [cn-svc-configs ui-config-values.yaml](https://github.com/DACH-NY/cn-svc-configs/blob/main/configs/ui-config-values.yaml)
+  - Helm charts that deploy a frontend (`cn-scan`, `cn-validator`, `cn-sv-node`, and `cn-splitwell-web-ui`) now accept a new parameter, `spliceInstanceNames`, to configure network-specific terminology. The correct values should be consumed from the [configs ui-config-values.yaml](https://github.com/canton-foundation/configs/blob/main/configs/ui-config-values.yaml)
   - Docker environment variables of the form `CN_APP_*_UI_*` have been renamed to `CN_APP_UI_*`, dropping the app name prefix. For users of the Helm charts, no further action is needed.
 - Sequencer
   - Improve performance of sequencer startup and querying the sequencer onboarding snapshot when onboarding new SVs. This adds a new index to the sequencer database so can take a while depending on the size of the DB.
@@ -3205,7 +4020,7 @@ Note: 0.1.11 was skipped as it contained some issues. Upgrade directly from 0.1.
   - The wallet automation for collecting rewards is started only once per Daml party instead of once per onboarded wallet user. This enables setups where multiple wallet users have access to the same coin holdings for the same Daml party.
   - Fixed a bug where a user wallet wrongly attempted to use the featured app right of the validator admin party if that existed, which resulted in failed transactions.
 
-- The `approved-sv-id-values-\*.yaml` files have been removed from the release bundle. The approved SV identities for each network instance can now exclusively be obtained from the [cn-svc-configs repo](https://github.com/DACH-NY/cn-svc-configs) .
+- The `approved-sv-id-values-\*.yaml` files have been removed from the release bundle. The approved SV identities for each network instance can now exclusively be obtained from the [configs repo](https://github.com/canton-foundation/configs) .
 
 - CC Scan
 

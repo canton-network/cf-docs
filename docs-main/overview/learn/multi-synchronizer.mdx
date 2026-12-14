@@ -12,12 +12,12 @@ Every active contract on Canton is assigned to exactly one synchronizer at any g
 
 Validators store their parties' contract data locally. The synchronizer a contract is assigned to determines which sequencer and mediator handle its transactions, but the contract data itself remains on the validators that host the contract's stakeholders.
 
-## Unassignment and reassignment
+## Unassignment and assignment
 
-Contracts can be moved from one synchronizer to another through an unassignment/reassignment protocol:
+Contracts can be reassigned from one synchronizer to another through a protocol with two operations:
 
 1. **Unassignment** — The contract is removed from its current synchronizer. During this brief period, the contract cannot be used in transactions.
-2. **Reassignment** — The contract is assigned to the target synchronizer and becomes usable again.
+2. **Assignment** — The contract is assigned to the target synchronizer and becomes usable again.
 
 This operation is atomic from the perspective of the contract's stakeholders. The contract is never on two synchronizers at once, and it is never in a state where it could be lost.
 
@@ -29,8 +29,8 @@ sequenceDiagram
 
     V->>S1: Unassign contract
     S1-->>V: Confirm unassignment
-    V->>S2: Reassign contract
-    S2-->>V: Confirm reassignment
+    V->>S2: Assign contract
+    S2-->>V: Confirm assignment
     Note over V,S2: Contract is now assigned to Synchronizer B
 ```
 
@@ -172,15 +172,6 @@ The two steps can be visualized in the following diagram:
 
 The reassignment of a contract is thus a **non-atomic** procedure involving two confirmation requests on two distinct Synchronizers (the source and the target). Once the unassignment is successful, the contract is marked as **pending assignment** and cannot be used until the assignment is performed.
 
-Before presenting the reassignments from the point of view of the Ledger API, consider the following definition.
-
-<div id="def-multi-sync-reassignment-counter">
-
-Definition: **reassignment counter**
-The **reassignment counter** tracks the number of times a contract was reassigned. It is set to zero when the contract is created and increased by one with each unassignment. The unassignment event and the corresponding assignment event have the same reassignment counter.
-
-</div>
-
 ### Reassignment from Ledger API and application point of view
 
 The unassign command consists of the following fields:
@@ -192,8 +183,6 @@ The unassign command consists of the following fields:
 A successful unassignment yield an unassigned event which contains the following fields:
 
 - unassign id: Opaque identifier which uniquely identifies the reassignment and is used to submit the assignment.
-- reassignment counter: Number of times the contract was reassigned.
-- assignment exclusivity: Before this time (measured on the target Synchronizer), only the submitter of the unassignment can initiate the assignment.
 
 The assign command consists of the following fields:
 
@@ -204,7 +193,6 @@ The assign command consists of the following fields:
 A successful assignment yield an assigned event which contains the following fields:
 
 - unassign id: Can be used to correlate unassigned and assigned events.
-- reassignment counter: The value is the same as in the unassigned event.
 - created event: Contract data (see `entering-leaving-visibility` to learn about the purpose).
 
 ### Running example
@@ -228,23 +216,30 @@ Before we present the validations which are done as part of the confirmation of 
 
 #### Target timestamp
 
-When processing an unassignment request, confirming participants need to check that the target Synchronizer meets some requirements (for example, the required package are vetted). These requirements depends on the topology on the target Synchronizer which can change over time. To ensure that all involved participant perform the same validations and reach the same conclusion, the unassignment request contains a timestamp of the target Synchronizer which is used for all topology related validations.
+An unassignment can only succeed if the target Synchronizer meets some requirements (for example, the required packages are vetted). These requirements depend on the topology of the target Synchronizer, which can change over time. The checks are therefore best effort: they aim to ensure, as far as possible, that a successful unassignment can be followed by a successful assignment, but the topology can still change before the assignment.
 
-Definition: **target timestamp**
-When an unassignment is submitted, a time proof is requested on the target Synchronizer. This timestamp is used to perform validations related to the target Synchronizer (package is vetted, stakeholders are hosted on the target Synchronizer, and so forth) during unassignment processing. This timestamp is called the **target timestamp**.
+Definition: **submitter target timestamp**
+When an unassignment is submitted, the submitting participant builds the request (computation of the reassigning participants, package vetting on the target Synchronizer) using an approximate snapshot of the topology of the target Synchronizer. It declares the timestamp of that snapshot in the request. This timestamp is called the **submitter target timestamp**.
+
+Definition: **local target timestamp**
+During the processing of the unassignment request, each reassigning participant validates the conditions related to the target Synchronizer against its own approximate snapshot of the topology of the target Synchronizer. The timestamp of that snapshot is called the **local target timestamp**. It is local to each participant, and there is no consensus on it. Because this snapshot may not yet reflect recent topology changes, a participant for which one of these validations fails sends an abstain verdict rather than a rejection.
 
 #### Reassigning participant
 
 Because stakeholders can be hosted on several Participant Nodes and because topology can be inhomogeneous (for example, a Participant Node might host a party only on some Synchronizers it is connected to), a Participant Node involved in a reassignment might be an informee of only the unassignment request or only the assignment request (see discussion about contracts entering and leaving the visibility of a Participant Node below). Such Participant Nodes cannot perform all the validations (which would require it to be connected to both the source and target Synchronizers) and cannot protect against double spends (reassigned contract being active both on the source and target Synchronizers). This motivates the following definition.
 
 Definition: **reassigning participant**
-For a contract `c`, a participant `P` is a **reassigning participant** for a party `S` if the following hold:
+For an unassignment or assignment request, a participant is a **reassigning participant** if the request lists it as a reassigning participant. An honest submitting participant lists, for a contract `c` and a party `S`, every participant `P` such that the following hold:
 
 1.  `S` is a stakeholder of `c`.
-2.  `S` is hosted by `P` on the target Synchronizer at the target timestamp.
-3.  `S` is hosted by `P` on the source Synchronizer.
+2.  `S` is hosted by `P` on the source Synchronizer at the time of the submission.
+3.  `S` is hosted by `P` on the target Synchronizer at the submitter target timestamp.
 
-The last condition is checked during submission using a recent topology snapshot and during phase 3 of the protocol using a topology snapshot at request time.
+During validation, each reassigning participant checks the following, using a topology snapshot at the sequencing time of the request for the source Synchronizer and its local target timestamp for the target Synchronizer:
+
+1.  Every reassigning participant hosts a stakeholder of `c` on both the source and the target Synchronizer.
+2.  Every stakeholder of `c` is hosted on at least one reassigning participant.
+3.  Every signatory `S` of `c` has enough signatory unassigning participants to meet the confirmation threshold of `S` on the source Synchronizer, and enough signatory assigning participants to meet the confirmation threshold of `S` on the target Synchronizer.
 
 In the running example, `P1`, `P3` and `P5` are reassigning participants. `P2` is not a reassigning participant since it is not connected to the target Synchronizer. Similarly, `P4` is not connected to the source Synchronizer and therefore is not a reassigning participant.
 
@@ -304,6 +299,8 @@ We can now formalize the validations that need to be done as part of the process
 - The package corresponding to the contract has to be vetted on the target Synchronizer.
 - If the request contains several contracts, all the contracts in the batch must have the same signatories and stakeholders.
 
+The validations related to the target Synchronizer (hosting of the stakeholders and signatories, package vetting) are performed at the local target timestamp. If one of these validations fails, the participant sends an abstain verdict.
+
 Validations that need to be done as part of the processing of the assignment request are simpler. Confirming participants need to ensure:
 
 - The assignment corresponds to a reassignment which is not yet completed.
@@ -322,14 +319,11 @@ The reassignment (unassignment or assignment) of a contract `c` can be submitted
 
 There are several reasons to not require the submission permission to submit a reassignment:
 
+- Reassignments allow to change the assignation but they do not impact long term activeness of the contract.
 - In the running example, Alice loses the ability to exercise choices on the `Iou` when it is reassigned to `S2` as she is not hosted with submission permissions on Synchronizer `S2`. Because she is allowed to initiate a reassignment back to `S1`, she has a way to regain the possibility to exercise choices on the `Iou`.
 - Decentralized parties cannot submit Daml transactions but should be able to submit reassignments for composability of applications.
 
-<div className="todo">
-
-Mention external parties use case once implemented \<[https://github.com/DACH-NY/canton/issues/25878](https://github.com/DACH-NY/canton/issues/25878)\>
-
-</div>
+For consistency, it is sufficient that the Ledger API user submitting the reassignment has `readAs` permission for the party submitting the reassignmemnt.
 
 ### Contracts entering and leaving the visibility of the participant
 
@@ -384,6 +378,21 @@ Note that the projection of events for each Synchronizer is causally consistent 
 
 Finally, recall from above that a Participant Node might learn about a contract with an assignment, so the updates stream isn't guaranteed to contain a `Created` or `Archived`.
 
+### Current assignation of a contract
+
+Applications may want to know which synchronizer a contract is currently assigned to. This may be required in order to submit a transaction involving an explicitly disclosed contract (which only locally hosted stakeholders can reassign) as an input to the correct synchronizer or to keep reassignments to a minimum.
+
+Because the updates stream is not causal, the last seen activation is not a reliable current assignation. Consider the following observed event sequence: `assigned(S2)`, `created(S1)`. Here the creation, despite being the last seen activation event, may not be the current assignation of the contract. The contract's assignment to synchronizer S2 may causally follow the creation event, while in fact the participant is behind on processing the events from synchronizer S1.
+
+The following simple *eventually consistent* algorithm can be used to determine the current assignation of a contract:
+
+- Filter the contract's ACS entries from all synchronizers at an Ledger API offset. This can return `ActiveContract`, `IncompleteUnassigned` or `IncompleteAssigned`.
+- Ignore the incomplete entries.
+- Take the `ActiveContract` with the **highest record time** as the contract's current assignation.
+- If there is no active contract record, the current assignation is unknown.
+
+Under the assumption of synchronizer clocks being roughly in sync the algorithm above will provide correct answers most of the time. Even under synchronizer clock skews it will eventually converge to the correct assignation.
+
 ### Reassignments and contention
 
 An assignment is an activation and thus has a impact similar to a create. Similarly, an unassignment is a deactivation and has a similar impact than an archive. In particular, both assignments and unassignments lock the contract, which means that reassignments lead to contention with other workflows, including read-only transactions. This additional contention might be unexpected and difficult to debug if reassignments are done automatically by the Synchronizer router as part of transaction submission. It is advised to consider reassignments explicitly when designing Daml workflows such that contention can be minimized.
@@ -392,7 +401,7 @@ An assignment is an activation and thus has a impact similar to a create. Simila
 
 <div className="todo">
 
-Fill that section \<[https://github.com/DACH-NY/canton/issues/25859](https://github.com/DACH-NY/canton/issues/25859)\>
+Fill that section
 
 </div>
 
@@ -461,7 +470,7 @@ Synchronizer members typically send regular acknowledgements to the synchronizer
 
 ## Traffic accounting
 
-The sequencers of the synchronizer perform traffic accounting jointly. Each authorized member of the synchronizer gets the cost of their submission requests deducted from their traffic balance once the request has been sequenced. The traffic parameters described above are configured as part of the dynamic domain parameters of the synchronizer, and are therefore subject ot change. The cost of a request may consequently change between the moment it is submitted to the sequencer API and the moment it is sequenced, if the traffic parameters changed in the meantime. To that end, each member computes the expected cost of a submission request when sending it and includes it in the request's metadata. To prevent submission failures when the traffic parameters are updated concurrently, sequencers allow a grace period during which the cost computed by the member may differ from the cost at sequencing time, as long as the submission cost was correctly computed when the submission was made. Beyond this time window, the submission is rejected and must be retried with up-to-date traffic costs. The duration of this window is equal to `(confirmationResponseTimeout + mediatorReactionTimeout) * 2`. Refer to the dynamic synchronizer parameters documentation for more details on these parameters.
+The sequencers of the synchronizer perform traffic accounting jointly. Each authorized member of the synchronizer gets the cost of their submission requests deducted from their traffic balance once the request has been sequenced. The traffic parameters described above are configured as part of the dynamic synchronizer parameters, and are therefore subject to change. The cost of a request may consequently change between the moment it is submitted to the sequencer API and the moment it is sequenced, if the traffic parameters changed in the meantime. To that end, each member computes the expected cost of a submission request when sending it and includes it in the request's metadata. To prevent submission failures when the traffic parameters are updated concurrently, sequencers allow a grace period during which the cost computed by the member may differ from the cost at sequencing time, as long as the submission cost was correctly computed when the submission was made. Beyond this time window, the submission is rejected and must be retried with up-to-date traffic costs. The duration of this window is equal to `(confirmationResponseTimeout + mediatorReactionTimeout) * 2`. Refer to the dynamic synchronizer parameters documentation for more details on these parameters.
 
 When a node subscribes to receive events from several sequencers of a given synchronizer, it requests its current traffic state from all sequencers and compares them in a Byzantine Fault Tolerant (BFT) fashion. This provides an initial traffic state for the node, which then continually updates its traffic state in memory as it observes its own events being sequenced from the subscription.
 

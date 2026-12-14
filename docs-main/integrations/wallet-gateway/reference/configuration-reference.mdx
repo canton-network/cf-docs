@@ -34,9 +34,13 @@ Recommended for production for its robustness, concurrent access, and backup sup
 | `host` | yes | Hostname or IP of the PostgreSQL server. |
 | `port` | no (default `5432`) | Port PostgreSQL listens on. |
 | `user` | yes | Database user to connect with. |
-| `password` | yes | Password for the database user. |
+| `password`    | one of              | Password for the database user. Do not set together with `passwordEnv`.                                           |
+| `passwordEnv` | one of              | Name of the environment variable that holds the database password. Prefer this in production.                     |
 | `database` | yes | Name of the database to use (must exist). |
 | `ssl` | no | TLS settings, passed through to the Node.js `pg` driver. See [PostgreSQL over TLS/SSL](#postgresql-over-tls-ssl). |
+
+Provide exactly one of `password` or `passwordEnv`. For Helm, inject the variable with `extraEnv`
+and a Kubernetes secret; see [Deploy](/integrations/wallet-gateway/operate/deploy#postgresql).
 
 ```json
 {
@@ -46,7 +50,7 @@ Recommended for production for its robustness, concurrent access, and backup sup
             "host": "db.example.com",
             "port": 5432,
             "user": "wallet_gateway",
-            "password": "secure-password",
+            "passwordEnv": "WALLET_GATEWAY_DB_PASSWORD",
             "database": "wallet_gateway_db"
         }
     }
@@ -69,7 +73,7 @@ Gateway only configures client-side TLS; it never needs the server's private key
             "host": "localhost",
             "port": 5432,
             "user": "postgres",
-            "password": "postgres",
+            "passwordEnv": "WALLET_GATEWAY_DB_PASSWORD",
             "database": "app_db",
             "ssl": { "rejectUnauthorized": false }
         }
@@ -88,7 +92,7 @@ certificate PEM that signed the server certificate via `ssl.ca`.
             "host": "db.example.com",
             "port": 5432,
             "user": "wallet_gateway",
-            "password": "secure-password",
+            "passwordEnv": "WALLET_GATEWAY_DB_PASSWORD",
             "database": "wallet_gateway_db",
             "ssl": {
                 "rejectUnauthorized": true,
@@ -142,13 +146,14 @@ Keeps all data in RAM. Useful for testing, not for production.
 
 ## Backups and recovery
 
-The store database holds user sessions, networks and IDPs (seeded from bootstrap, then
-modifiable at runtime), wallet configurations and party mappings, and in-flight transactions.
+The store database holds user sessions, networks and IDPs (from the configuration file or added
+at runtime), wallet configurations and party mappings, and in-flight transactions.
 
 If the database is lost and cannot be restored:
 
 - All sessions are invalidated (users must log in again).
-- Networks and IDPs are re-seeded from bootstrap, but runtime changes are lost.
+- Networks and IDPs from the configuration file are restored on the next start, but networks
+  and IDPs added at runtime are lost.
 - In-flight transactions are lost and may need manual intervention.
 - Wallets referencing lost networks may need reconfiguration.
 
@@ -159,9 +164,11 @@ Recommendations:
 - Schedule automated daily backups with a retention policy, and test restores.
 
 <Warning>
+
 If the Wallet Gateway is used as the signing provider, the signing store holds private keys. If it is
 lost, those keys are unrecoverable. Do not use internal signing for any important system. See
 [Signing providers](/integrations/wallet-gateway/operate/signing-providers).
+
 </Warning>
 
 ## Signing store security
@@ -182,19 +189,17 @@ Maintain separate configuration files per environment (for example `config.dev.j
 `config.staging.json`, `config.prod.json`) to isolate settings and credentials.
 
 Never commit secrets. Override sensitive values with environment variables using the `Env`
-suffix on the field, for example `clientSecretEnv`:
+suffix on the field, for example `clientSecretEnv` or `passwordEnv`:
 
 ```json
 {
-    "bootstrap": {
-        "networks": [
-            {
-                "auth": {
-                    "clientSecretEnv": "OAUTH_CLIENT_SECRET"
-                }
+    "networks": [
+        {
+            "auth": {
+                "clientSecretEnv": "OAUTH_CLIENT_SECRET"
             }
-        ]
-    }
+        }
+    ]
 }
 ```
 
@@ -213,6 +218,25 @@ Additional guidance:
   sensitive values.
 - `adminAuth` credentials are sensitive: store them securely, rotate them regularly, and use
   them only where truly needed.
+
+### Disabling the token client ID check
+
+The Wallet Gateway rejects access tokens whose `azp` (or `client_id`) claim doesn't match the
+network's `auth.clientId`. If your identity provider issues tokens with a different client ID and
+you can't change that, you can skip this check by setting:
+
+```bash
+export WALLET_GATEWAY_DANGEROUSLY_DISABLE_CLIENT_ID_CHECK=true
+```
+
+<Warning>
+
+This weakens token validation: the Wallet Gateway then accepts tokens issued to any client of the
+same issuer and audience. Use it only as a temporary workaround when you can't fix the identity
+provider configuration, and remove it as soon as possible. The issuer and audience checks still
+apply.
+
+</Warning>
 
 ### Suggested environment profiles
 

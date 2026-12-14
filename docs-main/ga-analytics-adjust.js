@@ -13,6 +13,9 @@
   var CODE_BLOCK_SELECTOR = "div.code-block";
   var CODE_COPY_EVENT = "code_block_copy_detailed";
   var NAV_EVENT = "navigation_detailed";
+  var MCP_BANNER_TOOL_EVENT = "mcp_banner_tool_detailed";
+  var MCP_BANNER_CTA_EVENT = "mcp_banner_cta_detailed";
+  var MCP_BANNER_SELECTOR = '[data-cf-analytics="mcp_banner"]';
   var LOG_PREFIX = "[ga-analytics-adjust]";
   var HEADING_MAX_LEN = 60;
   var LINK_TEXT_MAX_LEN = 80;
@@ -139,6 +142,65 @@
       code_block_last_headline: precedingHeadline(codeBlock, area),
     });
     return true;
+  }
+
+  // --- MCP banner click tracking ------------------------------------------
+
+  function findMcpBannerAction(target) {
+    if (!(target instanceof Element)) {
+      return null;
+    }
+
+    var banner = target.closest(MCP_BANNER_SELECTOR);
+    if (!banner) {
+      return null;
+    }
+
+    var link = target.closest("a[href][data-cf-analytics-action]");
+    if (!link || !banner.contains(link)) {
+      return null;
+    }
+
+    return {
+      banner: banner,
+      link: link,
+      action: link.getAttribute("data-cf-analytics-action") || "",
+      tool: link.getAttribute("data-cf-analytics-tool") || "",
+    };
+  }
+
+  function trackMcpBanner(event) {
+    // Ignore non-primary mouse buttons except middle-click (button === 1).
+    if (typeof event.button === "number" && event.button !== 0 && event.button !== 1) {
+      return false;
+    }
+
+    var hit = findMcpBannerAction(event.target);
+    if (!hit) {
+      return false;
+    }
+
+    var eventParams = {
+      from_path: window.location.pathname + window.location.search + window.location.hash,
+      to_path: pathFromHref(hit.link.getAttribute("href")),
+      link_text: linkLabel(hit.link),
+      new_tab: isNewTabClick(event) ? "yes" : "no",
+    };
+
+    if (hit.action === "tool") {
+      eventParams.tool_name = cleanText(hit.tool || eventParams.link_text, LINK_TEXT_MAX_LEN);
+      debugLog("mcp banner tool click", eventParams);
+      sendEvent(MCP_BANNER_TOOL_EVENT, eventParams);
+      return true;
+    }
+
+    if (hit.action === "cta") {
+      debugLog("mcp banner cta click", eventParams);
+      sendEvent(MCP_BANNER_CTA_EVENT, eventParams);
+      return true;
+    }
+
+    return false;
   }
 
   // --- Navigation click tracking ------------------------------------------
@@ -306,12 +368,19 @@
     if (trackCodeBlockCopy(event)) {
       return;
     }
+    // Dedicated banner events; skip navigation_detailed to avoid double-counting.
+    if (trackMcpBanner(event)) {
+      return;
+    }
     trackNavigation(event);
   });
 
   // Middle-click opens a new tab and does not always fire a normal click.
   document.addEventListener("auxclick", function (event) {
     if (event.button !== 1) {
+      return;
+    }
+    if (trackMcpBanner(event)) {
       return;
     }
     trackNavigation(event);

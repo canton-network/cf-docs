@@ -8,7 +8,8 @@ description: 'Two-step vs one-step transfers / pre-approvals, accepting/rejectin
 
 The default behavior for all tokens are a two-step transfer, this matches how funds are usually transferred in TradFi, however this is counter-intuitive in the blockchain world. Canton Coin supports setting up a "Transfer Pre-approval", this allows a party to designate that he wants to auto-accept all incoming transfer, giving a similar behavior of the blockchain world.
 
-``` typescript
+{/* include ../../examples/snippets/create-transfer-preapproval.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
@@ -16,6 +17,7 @@ export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
         amulet: global.AMULET_NAMESPACE_CONFIG,
     })
 
@@ -26,6 +28,7 @@ export default async function () {
         await sdk.amulet.preapproval.command.create({
             parties: {
                 receiver: myParty,
+                provider: global.VALIDATOR_OPERATOR_PARTY,
             },
         })
 
@@ -45,44 +48,48 @@ export default async function () {
 
 If no Transfer pre-approval have been set up, then it is required to fetch incoming transfer instructions and consume either the `Accept` or `Reject` choice, this can be done easily using the Wallet SDK.
 
-``` typescript
+{/* include ../../examples/snippets/read-pending-transfer-instructions.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
         token: global.TOKEN_NAMESPACE_CONFIG,
     })
     const myParty = global.EXISTING_PARTY_1
 
     //this returns a list of all transfer instructions, you can then accept or reject them
-    await sdk.token.transfer.pending(myParty)
+    await sdk.token.v1.transfer.pending(myParty)
 }
 ```
 
 the above give a list of pending transfer instructions, you can then exercise the accept or reject choice on them:
 
-``` typescript
+{/* include ../../examples/snippets/accept-or-reject-transfer.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
         token: global.TOKEN_NAMESPACE_CONFIG,
     })
     const myParty = global.EXISTING_PARTY_2
     const myPrivateKey = global.EXISTING_PARTY_2_KEYS.privateKey
     const Reject = true
 
-    const myPendingTransaction = await sdk.token.transfer.pending(myParty)
+    const myPendingTransaction = await sdk.token.v1.transfer.pending(myParty)
 
     const myPendingTransactionCid = myPendingTransaction[0].contractId
     if (Reject) {
         //reject the transaction
         const [rejectTransferCommand, disclosedContracts] =
-            await sdk.token.transfer.reject({
+            await sdk.token.v1.transfer.reject({
                 transferInstructionCid: myPendingTransactionCid,
                 registryUrl: localNetStaticConfig.LOCALNET_REGISTRY_API_URL,
             })
@@ -98,7 +105,7 @@ export default async function () {
     } else {
         //accept the transaction
         const [acceptTransferCommand, disclosedContracts] =
-            await sdk.token.transfer.accept({
+            await sdk.token.v1.transfer.accept({
                 transferInstructionCid: myPendingTransactionCid,
                 registryUrl: localNetStaticConfig.LOCALNET_REGISTRY_API_URL,
             })
@@ -119,24 +126,26 @@ export default async function () {
 
 Apart from accepting or rejecting a transfer instruction, it is also possible for the sender to `withdraw` the offer, thereby retrieving the locked funds.
 
-``` typescript
+{/* include ../../examples/snippets/withdraw-transfer-instruction.ts */}
+```typescript
 import { SDK, localNetStaticConfig } from '@canton-network/wallet-sdk'
 
 export default async function () {
     const sdk = await SDK.create({
         auth: global.TOKEN_PROVIDER_CONFIG_DEFAULT,
         ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+        synchronizerId: global.LOCALNET_GLOBAL_SYNCHRONIZER,
         token: global.TOKEN_NAMESPACE_CONFIG,
     })
     const myParty = global.EXISTING_PARTY_1
     const myPrivateKey = global.EXISTING_PARTY_1_KEYS.privateKey
 
-    const myPendingTransaction = await sdk.token.transfer.pending(myParty)
+    const myPendingTransaction = await sdk.token.v1.transfer.pending(myParty)
 
     const myPendingTransactionCid = myPendingTransaction[0].contractId
 
     const [withdrawTransferCommand, disclosedContracts] =
-        await sdk.token.transfer.withdraw({
+        await sdk.token.v1.transfer.withdraw({
             transferInstructionCid: myPendingTransactionCid,
             registryUrl: localNetStaticConfig.LOCALNET_REGISTRY_API_URL,
         })
@@ -156,21 +165,25 @@ export default async function () {
 
 It is worth nothing that using the validator operator party as the providing party causes the transfer pre-approval to auto-renew. The below script setup transfer preapproval for Bob and performs a one-step transfer from Alice to Bob:
 
-``` typescript
-import { Holding, PrettyContract } from '@canton-network/core-tx-parser'
+{/* include ../../examples/scripts/05-preapproval.ts */}
+```typescript
+import type { HoldingView } from '@canton-network/core-token-standard'
+import type { PrettyContract } from '@canton-network/core-tx-parser'
 import { localNetStaticConfig, SDK } from '@canton-network/wallet-sdk'
-import { pino } from 'pino'
+
+import { configureLogging } from './utils/configure-logging.ts'
 import {
     TOKEN_NAMESPACE_CONFIG,
     TOKEN_PROVIDER_CONFIG_DEFAULT,
     AMULET_NAMESPACE_CONFIG,
-} from './utils/index.js'
-
-const logger = pino({ name: 'v1-05-preapproval', level: 'info' })
+    localNetGlobalSynchronizer,
+} from './utils/index.ts'
+const logger = await configureLogging()
 
 const sdk = await SDK.create({
     auth: TOKEN_PROVIDER_CONFIG_DEFAULT,
     ledgerClientUrl: localNetStaticConfig.LOCALNET_APP_USER_LEDGER_URL,
+    synchronizerId: localNetGlobalSynchronizer,
     token: TOKEN_NAMESPACE_CONFIG,
     amulet: AMULET_NAMESPACE_CONFIG,
 })
@@ -243,7 +256,7 @@ const end = performance.now()
 const duration = end - start
 if (duration < 1000) {
     logger.info(
-        `Success! The operation was fast (${duration.toFixed(2)} ms) and fetchOnce status is ${fetchOnceStatus}.`
+        `Success! The operation was fast (${duration.toFixed(2)} ms) and fetchOnce status is ${JSON.stringify(fetchOnceStatus)}.`
     )
 } else {
     logger.warn(
@@ -262,7 +275,7 @@ logger.info({ fetchedPreapprovalStatus }, 'Fetched preapproval status')
 const sentValue = 2000
 
 const [transferCommand, transferDisclosedContracts] =
-    await sdk.token.transfer.create({
+    await sdk.token.v1.transfer.create({
         sender: alice.partyId,
         recipient: bob.partyId,
         amount: sentValue.toString(),
@@ -281,10 +294,10 @@ await sdk.ledger
 
 logger.info({ sentValue }, 'Executed transfer from Alice to Bob with value:')
 
-const aliceUtxos = await sdk.token.utxos.list({ partyId: alice.partyId })
-const bobUtxos = await sdk.token.utxos.list({ partyId: bob.partyId })
+const aliceUtxos = await sdk.token.v1.utxos.list({ partyId: alice.partyId })
+const bobUtxos = await sdk.token.v1.utxos.list({ partyId: bob.partyId })
 
-const partyAmuletValue = (utxos: PrettyContract<Holding>[]) =>
+const partyAmuletValue = (utxos: PrettyContract<HoldingView>[]) =>
     utxos.reduce(
         (acc, utxo) => acc + parseFloat(utxo.interfaceViewValue.amount),
         0
@@ -312,7 +325,7 @@ const end2 = performance.now()
 const duration2 = end2 - start2
 if (duration < 1000) {
     logger.info(
-        `Success! The operation was fast (${duration2.toFixed(2)} ms) and fetchOnce status is ${fetchOnceStatusWithPreapproval}.`
+        `Success! The operation was fast (${duration2.toFixed(2)} ms) and fetchOnce status is ${JSON.stringify(fetchOnceStatusWithPreapproval)}.`
     )
 } else {
     logger.warn(
@@ -404,13 +417,16 @@ const renewedPreapprovalStillActive = preapprovalACS.some(
 if (cancelled === null && !renewedPreapprovalStillActive) {
     logger.info(`Successfully cancelled`)
 }
+
+// Forcefully exit to prevent floating ledger retries from crashing the event loop
+process.exit(0)
 ```
 
 ## How to renew or cancel a transfer preapproval
 
 If you have used the validator operator party as the provider, then it will automatically renew the transfer preapproval approximately 20 days before expiry, however there are cases where you would like to perform the preapproval renewal manually:
 
-``` javascript
+```typescript
 await amulet.preapproval.renew({
     parties: {
         receiver: myPartyId,
@@ -423,7 +439,7 @@ You can also deploy a secondary transfer preapproval, however this means that th
 
 If you have accidentally created a transfer preapproval that you dont want to keep you can perform a cancel instead:
 
-``` javascript
+```typescript
 const [cancelPreapprovalCommand, cancelDisclosedContracts] =
 await amulet.preapproval.command.cancel({
     parties: {

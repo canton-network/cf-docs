@@ -3,8 +3,6 @@ title: 'Parties & Transactions'
 description: 'Read parties, sign messages, execute transactions, and query the ledger.'
 ---
 
-{/* COPIED_START source="splice-wallet-kernel:docs/dapp-sdk/guides/parties-and-transactions.md@0431c87e" */}
-
 Once a wallet is connected, your dApp can read the user's Canton parties, sign messages,
 submit transactions, and query the ledger through the authenticated session.
 
@@ -31,9 +29,11 @@ console.log(account.partyId)
 ```
 
 <Warning>
+
 Do not assume the primary party never changes. The user can switch it in their wallet.
 Subscribe to `onAccountsChanged` (below) and re-read the primary party rather than caching
 it indefinitely.
+
 </Warning>
 
 ## React to account changes
@@ -45,7 +45,7 @@ const handler = (accounts) => {
 }
 
 sdk.onAccountsChanged(handler)
-// On unmount: sdk.offAccountsChanged(handler)
+// On unmount: sdk.removeOnAccountsChanged(handler)
 ```
 
 ## Read the active network
@@ -90,9 +90,11 @@ await sdk.prepareExecute({
 ```
 
 <Note>
+
 For a first end-to-end test you can use the built-in `Ping` template
-(`#AdminWorkflows:Canton.Internal.Ping:Ping`) to prove the round-trip works. For a real
+(`#canton-builtin-admin-workflow-ping:Canton.Internal.Ping:Ping`) to prove the round-trip works. For a real
 dApp, submit commands from your own Daml package.
+
 </Note>
 
 ## Track a transaction
@@ -115,13 +117,15 @@ sdk.onTxChanged((tx) => {
 Proxy authenticated requests to the Canton JSON Ledger API through the user's session.
 
 ```typescript
-const response = await sdk.ledgerApi({
-    requestMethod: 'GET',
+const { version } = await sdk.ledgerApi({
+    requestMethod: 'get',
     resource: '/v2/version',
 })
 
-console.log(JSON.parse(response.response))
+console.log(version)
 ```
+
+The response is typed by the endpoint, so `version` is a `string` here.
 
 Use this to read ledger data (contracts, events, version) without standing up your own
 authenticated Ledger API client.
@@ -130,5 +134,3 @@ authenticated Ledger API client.
 
 - [Wallet Discovery](/sdks-tools/sdks/dapp-sdk/guides/wallet-discovery) — Customize the wallet picker and add WalletConnect or custom remote wallets.
 - [API Reference](/sdks-tools/sdks/dapp-sdk/reference/sdk-methods) — Full signatures, parameters, and return types.
-
-{/* COPIED_END */}

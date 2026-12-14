@@ -1,0 +1,192 @@
+---
+title: "Canton for Solana Developers"
+description: "Bridge your Solana knowledge to Canton concepts"
+---
+
+import DamlSolanaHoldingTransfer from "/snippets/daml-docs/appdev_modules_m2-canton-for-solana-devs_holding.mdx";
+
+Solana separates programs from the accounts they operate on and schedules execution by declared account access. Canton bundles data and logic into contracts and keeps each contract visible only to the parties involved in it. This page maps the Solana concepts that don't carry over directly. Authorization works the same way in Canton whichever chain you come from, so it's linked to its shared explanation rather than repeated here.
+
+## Core Concept Mapping
+
+| Solana Concept | Canton Equivalent | Canton Notes |
+|-----------------|-------------------|--------------|
+| Account (data + owner program + lamports) | Contract | Solana separates data from logic; a Daml template bundles both into one contract |
+| Program | Template + choices | Programs are stateless and operate on accounts passed into them; templates define both the data schema and the choices that act on it |
+| Instruction | Choice | A Solana transaction bundles one or more instructions; a Canton transaction exercises one or more choices |
+| Associated Token Account (one per wallet and mint) | Token Standard `Holding` contracts (many per party) | A Solana wallet usually keeps one balance per mint in its ATA. Canton tokens use a UTXO model: a party owns any number of [`Holding` contracts](/appdev/deep-dives/token-standard#holding-utxo-management) for the same instrument, transfers split them, and wallets merge small ones to keep the count low |
+| Keypair that signs its own transactions | [External party](/appdev/deep-dives/external-signing) | A party can hold its own signing key, like a Solana keypair, and sign each transaction outside the validator. A local party's key is held by its hosting validator instead |
+| Program Derived Address (PDA) | [Contract key](/appdev/modules/m3-contract-keys) (closest analogue) | Every contract gets a contract ID on creation. To find a contract by a value you already know, such as an account number, define a contract key on the template. Unlike a PDA, a key isn't unique: Canton doesn't enforce key uniqueness. Keys also require compiling with `--target=2.3`, and a later version of a template can't add or remove its key definition |
+| Rent (refundable lamport deposit per account) | No per-contract deposit | Solana locks a minimum lamport balance in each account, sized by its data, and returns it when the account is closed. Canton has no per-contract deposit. Contract data is stored only by the validators hosting the contract's stakeholders, and archived contracts can be [pruned](/overview/reference/pruning). [Traffic](/overview/understand/canton-coin#traffic-transaction-fees) is paid per transaction. Canton Coin is the one exception: each coin contract accrues a [holding fee](/overview/reference/canton-coin-tokenomics#holding-fees) over time |
+| Sealevel (parallel execution by declared account access) | No direct equivalent | Transactions don't declare the contracts they will touch. They run in parallel, and if two transactions consume the same contract, one is rejected ([contention](/appdev/troubleshooting-guide/development-issues#contention-on-the-same-contract)) |
+| Validator (executes every transaction, Alpenglow consensus) | Validator (Participant) + Synchronizer | Every Solana validator executes every transaction. A Canton validator executes only the transactions that involve parties it hosts, and the synchronizer orders and delivers encrypted messages without executing anything. This selective disclosure is the basis of both Canton's privacy and its scaling |
+| Global account state (visible to any RPC node) | Distributed state | No node has the full ledger; each validator stores data only for the parties it hosts |
+
+## The Mental Model Shift
+
+**On Solana**: Programs are stateless. You write instruction handlers that read and write data in accounts passed to them explicitly, and the Solana runtime schedules non-conflicting transactions in parallel based on which accounts they declare.
+
+**On Canton**: Templates bundle data and logic together as contracts. Contracts are created and archived, never mutated in place. Nothing schedules transactions by declared access: they run in parallel, and two transactions that consume the same contract conflict, so only one of them commits.
+
+```mermaid
+flowchart TB
+    subgraph SM[Solana Model]
+        TX1[Transaction] --> IX[Instructions]
+        IX --> PROG[Stateless Program]
+        PROG --> ACC1[Account A]
+        PROG --> ACC2[Account B]
+    end
+```
+
+```mermaid
+flowchart TB
+    subgraph CM[Canton Model]
+        TX2[Transaction] --> TV[Transaction Views]
+        TV --> VA[View for Party A]
+        TV --> VB[View for Party B]
+        VA --> ValA[Validator hosting A]
+        VB --> ValB[Validator hosting B]
+    end
+```
+
+## Programs vs Templates
+
+A Solana program is stateless Rust code, typically written with the [Anchor](https://www.anchor-lang.com/) framework. The program itself holds no data; state lives in separate accounts that get passed into each instruction:
+
+```rust
+use anchor_lang::prelude::*;
+
+// Anchor: the program is stateless logic, separate from the data it operates on
+#[program]
+pub mod token {
+    use super::*;
+
+    pub fn transfer(ctx: Context<Transfer>, amount: u64) -> Result<()> {
+        let from = &mut ctx.accounts.from;
+        let to = &mut ctx.accounts.to;
+        from.balance = from
+            .balance
+            .checked_sub(amount)
+            .ok_or(TokenError::InsufficientFunds)?;
+        to.balance = to.balance.checked_add(amount).ok_or(TokenError::Overflow)?;
+        Ok(())
+    }
+}
+
+// State lives here, not in the program
+#[account]
+pub struct TokenAccount {
+    pub owner: Pubkey,
+    pub balance: u64,
+}
+
+// The sender must sign; the receiver's account only needs to be writable
+#[derive(Accounts)]
+pub struct Transfer<'info> {
+    #[account(mut, has_one = owner)]
+    pub from: Account<'info, TokenAccount>,
+    #[account(mut)]
+    pub to: Account<'info, TokenAccount>,
+    pub owner: Signer<'info>,
+}
+
+#[error_code]
+pub enum TokenError {
+    #[msg("Insufficient balance")]
+    InsufficientFunds,
+    #[msg("Balance overflow")]
+    Overflow,
+}
+```
+
+Nothing in that program asks the receiver. Anyone who can sign for `from` can credit any token account.
+
+In Daml, a template bundles the data and the logic that acts on it into a single definition. There's no separate account to pass in: the contract's own fields are the data, and a choice reads them and produces new contracts. The same transfer looks like this:
+
+<DamlSolanaHoldingTransfer />
+
+A `Holding` has both the issuer and the owner as signatories, so a new holding in Bob's name can't exist without Bob's authority. The owner's `Offer` choice therefore can't create it directly. It creates a `TransferProposal` for the offered amount, plus a change holding for the remainder, and the receiver completes the transfer by exercising `Accept`. Until then the receiver can `Reject` and the sender can `Withdraw`, and either way the tokens return to the sender.
+
+Canton Network Token Standard transfers follow the same pattern: a [two-step transfer](/sdks-tools/sdks/wallet-sdk/guides/transfer-types) waits for the receiver to accept. A receiver who wants Solana-style incoming transfers sets up a transfer preapproval, which accepts on their behalf.
+
+### Key Differences
+
+| Aspect | Solana (Anchor) | Daml |
+|--------|----------|------|
+| **Where state lives** | Separate accounts, owned by the program | Inside the contract itself |
+| **State model** | Mutable account data | Immutable contracts; changes create new contracts |
+| **Authorization** | Account ownership and `Signer` checks in the instruction | Compile-time `signatory`/`controller` declarations |
+| **Default visibility** | Any account is readable by any RPC node | Private by default; explicit `observer` declarations |
+| **Execution scheduling** | Parallelized by declared account access (Sealevel) | No declared access sets; conflicting transactions on the same contract are rejected |
+| **Receiving tokens** | Anyone can credit any token account | The receiver must accept, directly or through a preapproval |
+| **Balances** | One balance field per token account | Many `Holding` contracts per party, split and merged by transfers |
+
+Unlike a Solana instruction mutating an account's balance field directly, exercising a Daml choice such as `Offer` or `Accept` doesn't mutate the existing contract. It **archives** the current contract and **creates** new ones. There's also no address to derive before the contract exists: its contract ID is assigned on creation. When code needs to find the current contract by a known value rather than by ID, use a [contract key](/appdev/modules/m3-contract-keys).
+
+## Privacy
+
+Every Solana validator executes every transaction, so every validator and every RPC node sees all account data and every instruction. The Token-2022 [Confidential Transfers](https://www.solana-program.com/docs/confidential-balances/overview) extension narrows this for token amounts: balances and transfer amounts are encrypted, and zero-knowledge proofs show that a transfer is valid without revealing them. Everything else stays public. The transaction is still executed by every validator, the source and destination token accounts and their owners are visible to everyone, and the extension covers only token balances, not arbitrary program state.
+
+Canton starts from the other end. A transaction is broken into views, and each validator receives only the views involving parties it hosts. A validator with no stakeholder in a transaction never receives it, so it can't see the amount, the counterparties, or even that the transaction happened. The synchronizer orders and delivers encrypted messages and sees routing metadata, but [not the contents](/appdev/modules/m2-privacy-differences#what-the-synchronizer-can-and-cannot-see). Privacy applies to all contract data and every choice, not only token amounts, and it needs no extra proof generation.
+
+| | Solana Confidential Transfers | Canton |
+|---|---|---|
+| **Amounts and balances** | Encrypted | Visible only to stakeholders' validators |
+| **Sender and receiver accounts** | Public | Visible only to stakeholders' validators |
+| **Who executes the transaction** | Every validator | Only validators hosting involved parties |
+| **Scope** | Token balances in Token-2022 mints that enable it | All contracts and choices |
+
+For the full model, including sub-transaction privacy, see [Privacy Model Differences](/appdev/modules/m2-privacy-differences).
+
+## Authorization
+
+Canton's authorization model works the same way whichever chain you're coming from. The authorization model section of [Canton for Ethereum Developers](/appdev/modules/m2-canton-for-ethereum-devs#authorization-model) explains the `signatory`, `observer`, and `controller` roles, and the concepts there apply exactly as written. Only the starting mental model differs: on Solana you check account ownership and `Signer` accounts inside the instruction, whereas in Daml the template declares who must authorize, and the ledger rejects any transaction that lacks that authority. The `Holding` example above shows the consequence: because the owner is a signatory, the receiver has to consent before a holding can be created in their name.
+
+## Developer Tooling Comparison
+
+| Solana Tool | Canton Equivalent | Notes |
+|--------------|-------------------|-------|
+| Rust | Daml | Both are statically typed; Daml is purpose-built for multi-party workflows rather than general-purpose |
+| Anchor | Daml SDK + dpm | Build, test, deploy toolchain |
+| Anchor IDL + generated client | Daml codegen ([JavaScript/TypeScript](/sdks-tools/language-bindings/javascript), [Java](/sdks-tools/language-bindings/java)) | Codegen reads the compiled DAR and generates typed bindings for templates and choices |
+| Anchor tests / LiteSVM | [Daml Script + `dpm test`](/appdev/modules/m3-testing) | Scripts run in-process without a ledger, so tests are fast and deterministic |
+| Solana Playground / VS Code | VS Code + Daml Extension | IDE with language support |
+| Phantom | Wallet SDK | Building a wallet |
+| wallet-adapter | [dApp SDK](/sdks-tools/sdks/dapp-sdk/overview) | Connecting a dApp to a user's wallet ([CIP-0103](https://github.com/canton-foundation/cips/blob/main/cip-0103/cip-0103.md)) |
+| Solana RPC (`@solana/web3.js`) | Ledger API (gRPC/JSON) | Application integration |
+| Rust clients (`solana-sdk`, `anchor-client`) | Ledger API (gRPC); community Rust SDK in development | A Rust SDK for the Ledger API, with DAR-to-Rust codegen, is being built under an approved Canton Development Fund proposal. Community SDKs and tools are listed in the [Canton Developer Hub](https://dev-hub.canton.foundation/) |
+| SPL Token / Token-2022 | Canton Network Token Standard | [CIP-0056](https://github.com/canton-foundation/cips/blob/main/cip-0056/cip-0056.md) (V1) and [CIP-0112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md) (V2) |
+
+## What You'll Need to Unlearn
+
+| Solana Habit | Canton Reality |
+|----------------|----------------|
+| **Designing around rent deposits** | No per-contract deposit; design around traffic costs per transaction instead |
+| **Keeping one token account per mint** | A party holds many `Holding` contracts per instrument; plan for splitting and merging |
+| **Sending tokens to any address without asking** | The receiver accepts each transfer, unless they have set up a preapproval |
+| **Deriving a PDA so a program can own an account** | Contracts get a contract ID on creation; use a contract key if you need lookup by a known value |
+| **Thinking about parallel execution by declared account access** | No access list to declare; design so that concurrent transactions don't consume the same contract |
+| **Querying any account from any RPC node** | Query from validators hosting the relevant parties |
+| **Mutating account data in place** | State changes create new contracts; old ones are archived |
+
+## Common Gotchas
+
+<Warning>
+These are the most common mistakes Solana developers make when first building on Canton.
+</Warning>
+
+| Gotcha | Why It Happens | How to Avoid |
+|--------|---------------|--------------|
+| **Looking for a rent-deposit equivalent** | Solana locks a minimum lamport balance in every account | Traffic fees are per transaction, and there's no deposit to fund or reclaim. Only Canton Coin holdings accrue a holding fee, which you limit by merging small coins |
+| **Expecting a single balance per token** | An ATA holds one balance per mint | Sum a party's `Holding` contracts for an instrument to get its balance, and merge small holdings so transfers don't need many inputs |
+| **Expecting a transfer to complete in one transaction** | SPL transfers credit the receiver immediately | A two-step transfer creates a pending instruction until the receiver accepts. Handle the pending state in your app, or ask receivers to set up a preapproval |
+| **Adding a contract key in an upgrade** | Solana programs can be redeployed with new account layouts | A later version of a template can't add or remove a key definition. Decide whether a template needs a key before its first release |
+| **Trying to pass a contract like an account into another choice** | Solana instructions take explicit account lists | A Daml choice reads and writes the contract it's exercised on directly; there's no separate account parameter to pass |
+| **Assuming you need a PDA-style derived identity** | PDAs are how Solana programs get a keyless, deterministic address | A contract ID is assigned on creation, and a party ID contains the fingerprint of the party's namespace key, not a program-derived address. For lookup by a known value, use a contract key, and enforce uniqueness yourself if you need it |
+| **Expecting transaction ordering to depend on declared account access** | Sealevel schedules by account read/write sets | The synchronizer orders transactions. Two transactions that consume the same contract conflict, and the later one is rejected |
+
+## Next Steps
+
+- **[Architecture Overview](/overview/learn/architecture)** - Deep dive into Canton's component model
+- **[Privacy Model Explained](/overview/learn/privacy-model)** - Understand sub-transaction privacy
+- **[Developer Track Module 3: Daml Development](/appdev/modules/m3-dev-environment)** - Start writing Daml code
