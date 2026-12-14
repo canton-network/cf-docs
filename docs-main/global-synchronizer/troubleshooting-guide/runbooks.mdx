@@ -93,6 +93,8 @@ If `availableTraffic` is 0 or traffic limits are exhausted, purchase traffic or 
    ```
 3. Check that the validator has sufficient Canton Coin balance to fund traffic purchases.
 
+On a dedicated synchronizer with a paymaster, members do not buy traffic: the operator gives them unlimited traffic. If your participant has no traffic there, contact the synchronizer's operator; see [Dedicated Synchronizer Traffic](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-traffic).
+
 **Verification:** Submit a test transaction and confirm it succeeds.
 
 ---
@@ -163,14 +165,17 @@ kubectl get pods -n dedicated-sync -l app=sync-operator-app
 kubectl logs -n dedicated-sync deployment/sync-operator-app | grep -i 'traffic limit for'
 ```
 
-In the Canton console on your sequencer, check that the participant has a permission and, once it has connected, read its limit:
+In the Canton console on your sequencer, check that the participant has a permission and read its limit. `includeOnboardingMembers = true` also returns the limit of a participant that has not connected yet:
 
 ```scala
 sequencer.topology.participant_synchronizer_permissions.find(
   sequencer.synchronizer_id,
   ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID"),
 )
-sequencer.traffic_control.traffic_state_of_members(Seq(ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID")))
+sequencer.traffic_control.traffic_state_of_members(
+  Seq(ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID")),
+  includeOnboardingMembers = true,
+)
 ```
 
 **Action:**
