@@ -385,10 +385,15 @@ def build_method_page(
         )
 
     history_events = list(history_events_for_item(history_item, comparison_versions=comparison_versions))
+    authored = compact_text(
+        method.latest.get("summary") or method.latest.get("description") or "",
+        limit=160,
+    )
+    description = authored or compact_text(f"JSON-RPC method {method.method}.", limit=160)
     return ReferenceOperationPage(
         path=page_path.relative_to(output_dir).as_posix(),
         title=method.method,
-        description=None,
+        description=description,
         eyebrow=spec.display_name,
         summary=None,
         back_link=page_ref(page_path, spec_path, output_dir=output_dir, link_prefix=link_prefix),

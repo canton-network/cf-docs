@@ -445,6 +445,7 @@ class ProtobufTests(unittest.TestCase):
 
         self.assertEqual(page.path, "operations/com-example-v1/exampleservice/getfoo.mdx")
         self.assertEqual(page.title, "GetFoo")
+        self.assertEqual(page.description, "Fetch a foo.")
         self.assertEqual(page.operation_method, "RPC")
         self.assertEqual(page.operation_target, "/com.example.v1.ExampleService/GetFoo")
         self.assertEqual([schema.name for schema in page.related_schemas], ["com.example.v1.FooRequest", "com.example.v1.FooResponse"])

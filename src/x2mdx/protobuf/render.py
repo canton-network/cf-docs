@@ -902,10 +902,16 @@ def build_operation_page(
     request_body = message_json_sample(endpoint["requestType"], ctx)
     response_body = message_json_sample(endpoint["responseType"], ctx)
 
+    authored = compact_text(endpoint.get("description") or "", limit=160)
+    description = authored or compact_text(
+        f"{endpoint['service']}.{endpoint['name']} gRPC method.",
+        limit=160,
+    )
+
     return ReferenceOperationPage(
         path=page_path.relative_to(output_dir).as_posix(),
         title=endpoint["name"],
-        description=None,
+        description=description,
         eyebrow=package_name,
         summary=(f"Removed in {history_item.observed_removal}. Historical definition from {history_item.last_seen}." if history_item and not history_item.current_present else None),
         back_link=page_ref(page_path, package_path),
