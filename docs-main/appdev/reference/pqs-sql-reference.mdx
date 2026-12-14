@@ -60,7 +60,7 @@ A transaction ID corresponds to an offset in the following ways:
 
 Different types of data analysis require different tools. For example in these types of analysis the following identifiers can be useful:
 
-- Consistency: **Offset** provides the participant-local commit order. Use it to pin a consistent view of the ledger, resume processing, or ensure read-your-writes. With multiple synchronizers, offsets do not reflect causal order across synchronizers.
+- Consistency: **Offset** provides the participant-local commit order. Use it to pin a consistent view of the ledger, resume processing, or ensure read-after-write consistency. With multiple synchronizers, offsets do not reflect causal order across synchronizers.
 - Causal: **Ledger Time** preserves causality across synchronizers: if a transaction depends on another, its ledger time is greater than or equal to the other's. It does not apply to reassignments, and unrelated events may share or interleave ledger times. Within a single synchronizer, **Record Time** also provides a causal order, but record times from different synchronizers cannot be compared.
 - Systematic: **Transaction ID** is required for correlating over multiple Participant Nodes, serving as a common identifier for individual transactions.
 
@@ -131,16 +131,26 @@ Under this scope, the following table functions[^1] allow access to the ledger a
 
 <Tabs>
   <Tab title="PQS 3.8 and later">
-    - `active(name, [at_offset])`: active instances of the target template/interface views that existed at the time of the latest offset
-    - `contracts(name, [at_offset])`: all instances of the target template/interface views, active or inactive, that existed at the time of the latest offset.
+    - `active(name, ["offset"])`: active instances of the target template/interface views that existed at the time of the latest offset
+    - `contracts(name, ["offset"])`: all instances of the target template/interface views, active or inactive, that existed at the time of the latest offset.
     - `activations(name, [from_offset], [to_offset])`: create or assign events of the target template/interface views that occurred between the oldest and latest offset
     - `deactivations(name, [from_offset], [to_offset])`: archive or unassign events of the target template/interface views that occurred between the oldest and latest offset
     - `exercises(name, [from_offset], [to_offset])`: exercise events of the target choice that occurred between the oldest and latest offset
     - `creates(name, [from_offset], [to_offset])` and `archives(name, [from_offset], [to_offset])` are deprecated
+  
+    <Note>
+      **Activeness in multi-synchronizer deployments**
+
+      The `active()` function provides a consistent view of the participant commit order, and returns contracts that can be used in command submissions.
+      
+      **Warning**: In multi-synchronizer setups, the `active()` function is unsuitable for regulatory use cases, such as financial reporting, because it does not preserve cross-synchronizer causality.
+      For example, a consumed contract and its resulting contract may appear active simultaneously on different synchronizers.
+      Single-synchronizer deployments are not affected by this limitation.
+    </Note>
   </Tab>
 
   <Tab title="PQS 3.7 and earlier">
-    - `active(name, [at_offset])`: active instances of the target template/interface views that existed at the time of the latest offset
+    - `active(name, ["offset"])`: active instances of the target template/interface views that existed at the time of the latest offset
     - `creates(name, [from_offset], [to_offset])`: create events of the target template/interface views that occurred between the oldest and latest offset
     - `archives(name, [from_offset], [to_offset])`: archive events of the target template/interface views that occurred between the oldest and latest offset
     - `exercises(name, [from_offset], [to_offset])`: exercise events of the target choice that occurred between the oldest and latest offset
