@@ -21,7 +21,7 @@ Two CIPs define locking requirements, and a third specifies how they are enforce
 - **Controllers:** the parties that must approve an action on a lock. By default, this is the lock owner alone. See [Custom Controllers](#custom-controllers).
 - **Lock subject:** the SV or FA whose locking requirement the lock contributes to. See [Choose the Lock Subject](#choose-the-lock-subject).
 - **Lock kind:** the purpose of the lock: `sv-lock`, `fa-lock`, or `provisional-fa-lock`. See [Lock Kinds and Vesting Periods](#lock-kinds-and-vesting-periods).
-- **Locked and vesting:** a lock is either locked, or vesting after an unlock. Only locked CC counts toward locking requirements. Vested CC is returned to the lock owner when the owner withdraws it. See [Withdraw Vested Funds](#withdraw-vested-funds).
+- **Locked and vesting:** a lock is either locked, or vesting after an unlock. Only locked CC counts toward locking requirements. Vested CC is returned to the lock owner when it is withdrawn. See [Withdraw Vested Funds](#withdraw-vested-funds).
 - **Minimum lock amount:** every lock must hold at least 10,000 CC. The minimum applies to every action that produces an additional lock, such as a new lock, a partial unlock, or a partial substitution: each resulting lock must hold at least the minimum. An action on the full amount of a lock is always allowed. Lock amounts that are multiples of the minimum make partial unlocks and substitutions easier.
 - **Automatic merging:** a new lock with the same owner, kind, subject, vesting state, and controllers as an existing lock merges into the existing lock. Use this to top up a lock.
 
@@ -238,7 +238,7 @@ cip-127/memo:request=create-lock&lock-kind=fa-lock&lock-subject=example-app-prov
 
 For a provisional FA lock, use the same memo with `lock-kind=provisional-fa-lock`.
 
-To set custom controllers, add the controller keys at the end of the memo. See [Custom Controllers](#custom-controllers).
+To set custom controllers, add the controller keys to the memo. See [Custom Controllers](#custom-controllers).
 
 ![Make a transfer dialog with a request to create an SV lock of 15,000](/images/governance-locks/create-lock-form.png)
 
@@ -563,7 +563,7 @@ Set them when you create a lock, with these optional memo keys:
 
 The value is a JSON list of controller sets, and each set is a list of full party IDs in double quotes. An action goes through once every party in one set approves it. For example, `[["A","B"]]` requires both A and B, and `[["A"],["B"]]` requires either one. Do not put spaces in the JSON, such as after a comma.
 
-When a key is set, only the parties in its sets can approve that action. The lock owner can approve an unlock or withdrawal only if it is in one of the sets. A lock transfer always needs the lock owner and the new owner as well, and a substitution needs the proposer. See [Proposals](#proposals). A key that is not set leaves the action to the lock owner.
+When a key is set, only the parties in its sets can approve that action. The lock owner can approve an unlock or withdrawal only if it is in one of the sets. Lock transfers and substitutions also need other parties. See [Proposals](#proposals). A key that is not set leaves the action to the lock owner.
 
 Check the key names carefully. A misspelled key is ignored, and the lock is created without those controllers.
 
@@ -603,7 +603,7 @@ The unlock happens once the staking app accepts the proposal. See [Proposals](#p
 
 ### Proposals
 
-A proposal is a pending transfer offer from the sender. Its **Description** starts with `cip-127/memo:request=` and the proposal request, followed by the requested `vesting-start-time` or `vested-until-time`, if any, and the lock keys.
+A proposal is a pending transfer offer from the sender. Its **Description** starts with `cip-127/memo:request=` and the proposal request, followed by the requested `vesting-start-time` or `vested-until-time`, if any, the lock keys, and any `new-*` controller keys.
 
 | Request | Proposal request | Amount |
 |---|---|---|
@@ -658,6 +658,8 @@ A provisional FA lock works like an FA lock, with these differences:
 cip-127/memo:request=unlock-and-start-vesting&unlock-amount=<amount>&lock-kind=provisional-fa-lock&lock-subject=<FA provider party ID>
 ```
 
+If the lock has custom controllers, also add `target-lock-owner` and its controller keys. See [Act on a Lock with Custom Controllers](#act-on-a-lock-with-custom-controllers).
+
 **Example.** To unlock the whole 15,000 CC provisional lock above, enter `0` in **Amount** and this **Description**:
 
 ```
@@ -674,7 +676,7 @@ Each featured app must keep a minimum amount of CC in FA locks for its provider 
 | Featured asset mover | 5,000,000 CC |
 | Featured asset | 25,000,000 CC |
 
-The locked amount is the sum of all FA locks with the provider as `lock-subject` and `lock-status=locked`, across all lock owners. Vesting locks and provisional FA locks do not count. SVs can change the minimums by vote.
+The locked amount is computed as in [How Locked Funds Are Aggregated](#how-locked-funds-are-aggregated). SVs can change the minimums by vote.
 
 When the locked amount of a provider falls below its minimum, the featured app is underlocked:
 
