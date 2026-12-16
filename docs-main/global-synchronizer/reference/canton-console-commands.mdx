@@ -3,7 +3,7 @@ title: "Canton Console Commands"
 description: "Canton admin console command reference: participant, mediator, sequencer, and topology commands."
 ---
 
-{/* GENERATED_FROM source="canton-open-source-3.7.7.tar.gz" ref="v3.7.7" digest="sha256:fb307caec37cc619a4043f103c5fecd158d7bd08df690f49e8139b1f0076115a" template_source="digital-asset/canton:docs-open/src/main/resources/console.rst.template" template_commit="3694e3fb1cbb003008975ad4084381003e6e1af9" template_blob="3126accb7ff4175295a594648f25683f29b5e65c" raw_command_count="702" rendered_command_count="658" */}
+{/* GENERATED_FROM source="canton-open-source-3.8.1.tar.gz" ref="v3.8.1" digest="sha256:11a50e38e322a9a8302ff489716e0a96dc9308a07e9584e69217cd92a8e1ca89" template_source="digital-asset/canton:docs-open/src/main/resources/console.rst.template" template_commit="3694e3fb1cbb003008975ad4084381003e6e1af9" template_blob="3126accb7ff4175295a594648f25683f29b5e65c" raw_command_count="718" rendered_command_count="669" */}
 
 <div id="canton_console_reference">
 
@@ -911,6 +911,58 @@ Parameters:
 **Returns:** `Seq[com.digitalasset.canton.participant.pruning.CommitmentInspectContract]`
 
 
+<div id="commitments.lookup_acs_commitment_states" />
+
+### `commitments.lookup_acs_commitment_states`
+
+List the participant's commitment states for a given counterparticipant and a given time range.
+
+Retrieves the participant's commitment states for the specified:
+
+- synchronizer
+- validity
+- counterparticipant
+
+The size of the response can be limited by the limit parameter.
+
+**Arguments**
+
+- `synchronizerId`: `com.digitalasset.canton.topology.SynchronizerId`
+- `timeRange`: `com.digitalasset.canton.admin.api.client.commands.ParticipantAdminCommands.Inspection.TimeRange`
+- `counterparticipantId`: `com.digitalasset.canton.topology.ParticipantId`
+- `limit`: `com.digitalasset.canton.config.RequireTypes.PositiveInt`
+
+**Returns:** `Seq[com.digitalasset.canton.participant.protocol.messages.AcsCommitmentState]`
+
+
+<div id="commitments.lookup_computed_acs_digests" />
+
+### `commitments.lookup_computed_acs_digests`
+
+List participant's digest hashes computed for a given counterparticipant and a given validity.
+
+Retrieves the digest hashes computed by the participant for the specified:
+
+- synchronizer
+- validity (time range)
+- counterparticipant
+
+Returns an error if there are no offsets within the specified validity.
+
+Optional filtering through the parameters:
+
+- `includeIntermediateDigests`: when true, the results include also digests for non-tick checkpoints (example: PartyHostingChange). Otherwise (default), the results only contain digests for tick checkpoints (reconciliation and affirmation)
+
+**Arguments**
+
+- `synchronizerId`: `com.digitalasset.canton.topology.SynchronizerId`
+- `validity`: `com.digitalasset.canton.admin.api.client.commands.ParticipantAdminCommands.Inspection.TimeRange`
+- `counterparticipantId`: `com.digitalasset.canton.topology.ParticipantId`
+- `includeIntermediateDigests`: `Boolean`
+
+**Returns:** `Seq[com.digitalasset.canton.participant.protocol.messages.ComputedAcsDigest]`
+
+
 <div id="commitments.lookup_received_acs_commitments" />
 
 ### `commitments.lookup_received_acs_commitments`
@@ -1235,7 +1287,9 @@ List DARs installed on this participant Parameters:
 
 Remove a DAR from the participant.
 
-Can be used to remove a DAR from the participant, if the following conditions are satisfied: 1. The main package of the DAR must be unused -- there should be no active contract from this package
+WARNING: DAR removal is experimental and not supported in production. Removing a DAR containing packages still in use can block transaction processing or disrupt Ledger API event rendering. Removal can also leave in-memory caches out of sync with the package store. Only remove a DAR if you are certain its packages are no longer needed and restart the participant afterward.
+
+Remove a DAR from the participant if the following conditions are satisfied: 1. The main package of the DAR must be unused -- there should be no active contract from this package
 
 2. All package dependencies of the DAR should either be unused or contained in another of the participant node's uploaded DARs. Canton uses this restriction to ensure that the package dependencies of the DAR don't become "stranded" if they're in use.
 
@@ -1549,6 +1603,7 @@ Parameters:
 - `sequencerConnectionPoolDelays`: `com.digitalasset.canton.admin.api.client.data.SequencerConnectionPoolDelays`
 - `subscriptionLivenessLimits`: `com.digitalasset.canton.admin.api.client.data.SubscriptionLivenessLimits`
 - `validation`: `com.digitalasset.canton.admin.api.client.data.SequencerConnectionValidation`
+- `sequencerConnectionPenaltyConfig`: `com.digitalasset.canton.admin.api.client.data.SequencerConnectionPenaltyConfig`
 
 
 <div id="synchronizers.connect_by_config" />
@@ -1639,6 +1694,7 @@ Parameters:
 - `submissionRequestAmplification`: `com.digitalasset.canton.admin.api.client.data.SubmissionRequestAmplification`
 - `sequencerConnectionPoolDelays`: `com.digitalasset.canton.admin.api.client.data.SequencerConnectionPoolDelays`
 - `validation`: `com.digitalasset.canton.admin.api.client.data.SequencerConnectionValidation`
+- `sequencerConnectionPenaltyConfig`: `com.digitalasset.canton.admin.api.client.data.SequencerConnectionPenaltyConfig`
 
 
 <div id="synchronizers.connect_multi" />
@@ -1866,6 +1922,7 @@ Parameters:
 - Upgrade will not start until all events until upgrade_time have been processed If empty:
 - Clean synchronizer index from ledger api server will be used.
 - `config`: Config for the the new synchronizer
+- `forceFlags`: Overrides of safety checks (`LsuForceFlag`).
 
 **Arguments**
 
@@ -1873,6 +1930,7 @@ Parameters:
 - `successorPsid`: `com.digitalasset.canton.topology.PhysicalSynchronizerId`
 - `upgradeTime`: `Option[com.digitalasset.canton.data.CantonTimestamp]`
 - `config`: `com.digitalasset.canton.admin.api.client.data.SynchronizerConnectionConfig`
+- `forceFlags`: `Set[com.digitalasset.canton.participant.admin.data.LsuForceFlag]`
 
 
 <div id="synchronizers.perform_manual_lsu_1" />
@@ -1892,6 +1950,7 @@ Parameters:
 - Upgrade will not start until all events until upgrade_time have been processed If empty:
 - Clean synchronizer index from ledger api server will be used.
 - `sequencerSuccessors`: The sequencer connection definitions to connect to the new sequencers. SHOULD contain one entry for each sequencer currently registered by the participant
+- `forceFlags`: Overrides of safety checks (`LsuForceFlag`).
 
 **Arguments**
 
@@ -1899,6 +1958,7 @@ Parameters:
 - `successorPsid`: `com.digitalasset.canton.topology.PhysicalSynchronizerId`
 - `upgradeTime`: `Option[com.digitalasset.canton.data.CantonTimestamp]`
 - `sequencerSuccessors`: `Map[com.digitalasset.canton.topology.SequencerId,com.digitalasset.canton.topology.transaction.GrpcConnection]`
+- `forceFlags`: `Set[com.digitalasset.canton.participant.admin.data.LsuForceFlag]`
 
 
 <div id="synchronizers.physical_id_of" />
@@ -2460,6 +2520,33 @@ Download key pair.
 **Returns:** `com.google.protobuf.ByteString`
 
 
+<div id="keys.secret.download_signing_private_key_pkcs8_encrypted" />
+
+### `keys.secret.download_signing_private_key_pkcs8_encrypted`
+
+Download the private key of a signing key pair as an encrypted PKCS#8 file content.
+
+Download the private key of a signing key pair as an encrypted PKCS#8 PEM.
+
+The result is a standard file (PBES2 with PBKDF2-HMAC-SHA256 and AES-256-CBC) that tools such as `openssl` read with the password, for example to keep the key on a machine that has no Canton.
+
+The key is encrypted with the password when it leaves the node, and again, in the format above, before this command returns it: it is never in clear text on the wire or in the result.
+
+The node must allow key download with `canton.parameters.enable-key-download = yes`.
+
+Parameters:
+
+- `fingerprint`: The identifier of the signing key pair to download.
+- `password`: The password to encrypt the key with, and to read the result.
+
+**Arguments**
+
+- `fingerprint`: `com.digitalasset.canton.crypto.Fingerprint`
+- `password`: `String`
+
+**Returns:** `String`
+
+
 <div id="keys.secret.download_to" />
 
 ### `keys.secret.download_to`
@@ -2894,6 +2981,7 @@ Note that if the optTimeout is set and the involved parties are concurrently ena
 - `includeCreatedEventBlob`: `Boolean`
 - `tapsMaxPasses`: `Option[Int]`
 - `customEventFormat`: `Option[com.daml.ledger.api.v2.transaction_filter.EventFormat]`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.api.v2.transaction.Transaction`
 
@@ -2924,6 +3012,7 @@ The `reassignmentId` should be the one returned by the corresponding submit_unas
 - `userId`: `String`
 - `submissionId`: `String`
 - `timeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
+- `accountId`: `String`
 
 **Returns:** `com.digitalasset.canton.admin.api.client.commands.LedgerApiCommands.UpdateService.AssignedWrapper`
 
@@ -2946,6 +3035,7 @@ Provides access to the command submission service of the Ledger API.
 - `userId`: `String`
 - `commandId`: `String`
 - `submissionId`: `String`
+- `accountId`: `String`
 
 
 <div id="ledger_api.commands.submit_assign_with_format" />
@@ -2975,6 +3065,7 @@ The reassignmentId should be the one returned by the corresponding submit_unassi
 - `submissionId`: `String`
 - `eventFormat`: `Option[com.daml.ledger.api.v2.transaction_filter.EventFormat]`
 - `timeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
+- `accountId`: `String`
 
 **Returns:** `com.digitalasset.canton.admin.api.client.commands.LedgerApiCommands.UpdateService.EmptyOrAssignedWrapper`
 
@@ -3002,6 +3093,7 @@ Provides access to the command submission service of the Ledger API.
 - `userId`: `String`
 - `userPackageSelectionPreference`: `Seq[com.digitalasset.canton.LfPackageId]`
 - `tapsMaxPasses`: `Option[Int]`
+- `accountId`: `String`
 
 
 <div id="ledger_api.commands.submit_reassign" />
@@ -3024,6 +3116,7 @@ See `submit_unassign` and `submit_assign` for the parameters.
 - `timeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
 - `overrideSourceValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
 - `overrideTargetValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
+- `accountId`: `String`
 
 **Returns:** `(com.digitalasset.canton.admin.api.client.commands.LedgerApiCommands.UpdateService.UnassignedWrapper, com.digitalasset.canton.admin.api.client.commands.LedgerApiCommands.UpdateService.AssignedWrapper)`
 
@@ -3054,6 +3147,7 @@ Timeout specifies the time how long to wait until the reassignment appears in th
 - `timeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
 - `overrideSourceValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
 - `overrideTargetValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
+- `accountId`: `String`
 
 **Returns:** `com.digitalasset.canton.admin.api.client.commands.LedgerApiCommands.UpdateService.UnassignedWrapper`
 
@@ -3078,6 +3172,7 @@ Provides access to the command submission service of the Ledger API.
 - `submissionId`: `String`
 - `overrideSourceValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
 - `overrideTargetValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
+- `accountId`: `String`
 
 
 <div id="ledger_api.commands.submit_unassign_with_format" />
@@ -3107,6 +3202,7 @@ Timeout specifies the time how long to wait until the reassignment appears in th
 - `timeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
 - `overrideSourceValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
 - `overrideTargetValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
+- `accountId`: `String`
 
 **Returns:** `com.digitalasset.canton.admin.api.client.commands.LedgerApiCommands.UpdateService.EmptyOrUnassignedWrapper`
 
@@ -3171,6 +3267,7 @@ Note that if the optTimeout is set and the involved parties are concurrently ena
 - `includeCreatedEventBlob`: `Boolean`
 - `tapsMaxPasses`: `Option[Int]`
 - `customEventFormat`: `Option[com.daml.ledger.api.v2.transaction_filter.EventFormat]`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.javaapi.data.Transaction`
 
@@ -3204,6 +3301,7 @@ The `reassignmentId` should be the one returned by the corresponding submit_unas
 - `submissionId`: `String`
 - `timeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
 - `includeCreatedEventBlob`: `Boolean`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.javaapi.data.Reassignment`
 
@@ -3229,6 +3327,7 @@ Provides access to the command submission service of the Ledger API.
 - `readAs`: `Seq[com.digitalasset.canton.topology.Party]`
 - `disclosedContracts`: `Seq[com.daml.ledger.javaapi.data.DisclosedContract]`
 - `userId`: `String`
+- `accountId`: `String`
 
 
 <div id="ledger_api.javaapi.commands.submit_unassign" />
@@ -3259,6 +3358,7 @@ Timeout specifies the time how long to wait until the reassignment appears in th
 - `timeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
 - `overrideSourceValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
 - `overrideTargetValidationPackageIds`: `Map[com.digitalasset.canton.protocol.LfContractId,com.digitalasset.canton.LfPackageId]`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.javaapi.data.Reassignment`
 
@@ -3285,6 +3385,7 @@ Note however that the caller should re-compute the hash and ensure it matches th
 - `userId`: `String`
 - `deduplicationPeriod`: `Option[com.digitalasset.canton.data.DeduplicationPeriod]`
 - `minLedgerTimeAbs`: `Option[java.time.Instant]`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.api.v2.interactive.interactive_submission_service.ExecuteSubmissionResponse`
 
@@ -3309,6 +3410,7 @@ IMPORTANT: This command assumes that the executing participant is trusted to ret
 - `deduplicationPeriod`: `Option[com.digitalasset.canton.data.DeduplicationPeriod]`
 - `minLedgerTimeAbs`: `Option[java.time.Instant]`
 - `optTimeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.api.v2.interactive.interactive_submission_service.ExecuteSubmissionAndWaitResponse`
 
@@ -3336,6 +3438,7 @@ IMPORTANT: This command assumes that the executing participant is trusted to ret
 - `includeCreatedEventBlob`: `Boolean`
 - `customEventFormat`: `Option[com.daml.ledger.api.v2.transaction_filter.EventFormat]`
 - `optTimeout`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.api.v2.transaction.Transaction`
 
@@ -3412,6 +3515,7 @@ Note that the hash in the response is provided for convenience. Callers should r
 - `estimateTrafficCost`: `Option[com.daml.ledger.api.v2.interactive.interactive_submission_service.CostEstimationHints]`
 - `tapsMaxPasses`: `Option[Int]`
 - `hashingSchemeVersion`: `com.daml.ledger.api.v2.interactive.interactive_submission_service.HashingSchemeVersion`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.api.v2.interactive.interactive_submission_service.PrepareSubmissionResponse`
 
@@ -3452,6 +3556,7 @@ Prepare a transaction for interactive submission.
 - `estimateTrafficCost`: `Option[com.daml.ledger.api.v2.interactive.interactive_submission_service.CostEstimationHints]`
 - `tapsMaxPasses`: `Option[Int]`
 - `hashingSchemeVersion`: `com.daml.ledger.api.v2.interactive.interactive_submission_service.HashingSchemeVersion`
+- `accountId`: `String`
 
 **Returns:** `com.daml.ledger.api.v2.interactive.interactive_submission_service.PrepareSubmissionResponse`
 
@@ -3632,6 +3737,8 @@ Parameters:
 - `executeAs`: The set of parties for whom this user is allowed to operate interactive submissions.
 - `executeAsAnyParty`: Flag (default false) indicating if the user is allowed to operate interactive submissions as any party.
 - `actAsAnyParty`: Flag (default false) indicating if the user is allowed to act as any party.
+- `debitTrafficFrom`: The set of traffic accounts this user is allowed to debit. An account doesn't have to be a party.
+- `debitTrafficFromAnyAccount`: Flag (default false) indicating if the user is allowed to debit any traffic account.
 
 **Arguments**
 
@@ -3649,6 +3756,8 @@ Parameters:
 - `executeAsAnyParty`: `Boolean`
 - `actAsAnyParty`: `Boolean`
 - `primaryPartyAuthentication`: `Boolean`
+- `debitTrafficFrom`: `Set[String]`
+- `debitTrafficFromAnyAccount`: `Boolean`
 
 **Returns:** `com.digitalasset.canton.admin.api.client.data.User`
 
@@ -3793,6 +3902,8 @@ Parameters:
 - `executeAs`: The set of parties for whom this user is allowed to operate interactive submissions.
 - `executeAsAnyParty`: Flag (default false) indicating if the user is allowed to operate interactive submissions as any party.
 - `actAsAnyParty`: Flag (default false) indicating if the user is allowed to act as any party.
+- `debitTrafficFrom`: The set of traffic accounts this user is allowed to debit. An account doesn't have to be a party.
+- `debitTrafficFromAnyAccount`: Flag (default false) indicating if the user is allowed to debit any traffic account.
 
 **Arguments**
 
@@ -3806,6 +3917,8 @@ Parameters:
 - `executeAs`: `Set[com.digitalasset.canton.topology.PartyId]`
 - `executeAsAnyParty`: `Boolean`
 - `actAsAnyParty`: `Boolean`
+- `debitTrafficFrom`: `Set[String]`
+- `debitTrafficFromAnyAccount`: `Boolean`
 
 **Returns:** `com.digitalasset.canton.admin.api.client.data.UserRights`
 
@@ -3862,6 +3975,8 @@ Parameters:
 - `executeAs`: The set of parties for whom this user is allowed to operate interactive submissions.
 - `executeAsAnyParty`: Flag (default false) indicating if the user is allowed to operate interactive submissions as any party.
 - `actAsAnyParty`: Flag (default false) indicating if the user is allowed to act as any party.
+- `debitTrafficFrom`: The set of traffic accounts to remove the debit right for. The user can still debit them if it holds `debitTrafficFromAnyAccount`.
+- `debitTrafficFromAnyAccount`: If set to true, the right to debit any traffic account will be removed.
 
 **Arguments**
 
@@ -3875,6 +3990,8 @@ Parameters:
 - `executeAs`: `Set[com.digitalasset.canton.topology.PartyId]`
 - `executeAsAnyParty`: `Boolean`
 - `actAsAnyParty`: `Boolean`
+- `debitTrafficFrom`: `Set[String]`
+- `debitTrafficFromAnyAccount`: `Boolean`
 
 **Returns:** `com.digitalasset.canton.admin.api.client.data.UserRights`
 
@@ -4305,6 +4422,20 @@ Help for specific commands (use help() or help("method") for more information).
 <div id="ledger_api.state.offsetforrecordtime" />
 
 ### `ledger_api.state.offsetforrecordtime`
+
+Find offset for a synchronizer record time.
+
+**Arguments**
+
+- `synchronizerId`: `com.digitalasset.canton.topology.SynchronizerId`
+- `recordTime`: `com.digitalasset.canton.data.CantonTimestamp`
+
+**Returns:** `com.digitalasset.canton.data.Offset`
+
+
+<div id="ledger_api.state.offset_for_record_time" />
+
+### `ledger_api.state.offset_for_record_time`
 
 Find offset for a synchronizer record time.
 
@@ -5278,6 +5409,17 @@ Returns the metric with the given name and optionally matching attributes, or er
 **Returns:** `com.digitalasset.canton.metrics.MetricValue.Summary`
 
 
+<div id="metrics.help" />
+
+### `metrics.help`
+
+Help for specific commands (use help() or help("method") for more information).
+
+**Arguments**
+
+- `methodName`: `String`
+
+
 <div id="metrics.list" />
 
 ### `metrics.list`
@@ -5562,6 +5704,8 @@ Parameters:
 ### `packages.remove`
 
 Remove the package from Canton's package store.
+
+WARNING: Package removal is experimental and not supported in production. Removing a package still in use can block transaction processing or disrupt Ledger API event rendering. Removal can also leave in-memory caches out of sync with the package store. Only remove a package if you are certain it is no longer needed and restart the participant afterward.
 
 The standard operation of this command checks that a package is unused and unvetted, and if so removes the package. The force flag can be used to disable the checks, but do not use the force flag unless you are certain you know what you are doing.
 
@@ -6306,6 +6450,7 @@ Parameters:
 - `announcedUpgradeTime`: `com.digitalasset.canton.data.CantonTimestamp`
 - `successorConfig`: `com.digitalasset.canton.admin.api.client.data.SynchronizerConnectionConfig`
 - `validation`: `com.digitalasset.canton.admin.api.client.data.SequencerConnectionValidation`
+- `forceFlags`: `Set[com.digitalasset.canton.participant.admin.data.LsuForceFlag]`
 
 
 <div id="repair.purge" />
@@ -7019,7 +7164,7 @@ Generate identity topology transactions.
 
 Generate the identity topology transactions used to onboard a member to a synchronizer.  Note that the private key of the node's namespace must be accessible by the node for this to work.
 
-For backwards compatibility, the node will first look in the authorized store for these transactions with the requested protocol version.  This is only relevant for participant nodes: sequencer and mediator nodes no longer use the authorized store.
+For backwards compatibility, if no temporary store is given, the node will first look in the authorized store for these transactions with the requested protocol version.  This is only relevant for participant nodes: sequencer and mediator nodes no longer use the authorized store.
 
 Parameters:
 
@@ -7513,6 +7658,34 @@ Parameters:
 - `serial`: `Option[com.digitalasset.canton.config.RequireTypes.PositiveInt]`
 - `change`: `com.digitalasset.canton.topology.transaction.TopologyChangeOp`
 - `featureFlags`: `Seq[com.digitalasset.canton.topology.transaction.SynchronizerTrustCertificate.ParticipantTopologyFeatureFlag]`
+
+**Returns:** `com.digitalasset.canton.topology.transaction.SignedTopologyTransaction[com.digitalasset.canton.topology.transaction.TopologyChangeOp,com.digitalasset.canton.topology.transaction.SynchronizerTrustCertificate]`
+
+
+<div id="topology.synchronizer_trust_certificates.revoke" />
+
+### `topology.synchronizer_trust_certificates.revoke`
+
+Revokes the synchronizer trust certificate of a participant.
+
+Synchronizer operators and the participant operator may use this command to revoke a participant's permissions on a synchronizer.
+
+Parameters:
+
+- `synchronizerId`: The target synchronizer.
+- `participantId`: The participant whose synchronizer trust certificate should be revoked.
+- `mustFullyAuthorize`: When set to true, the proposal's previously received signatures and the signature of this node must be sufficient to fully authorize the topology transaction. If this is not the case, the request fails. When set to false, the proposal retains the proposal status until enough signatures are accumulated to satisfy the mapping's authorization requirements.
+- `store`:
+- "Authorized": The topology transaction will be stored in the node's authorized store and automatically propagated to connected synchronizers, if applicable.
+- "\<synchronizer id\>": The topology transaction will be directly submitted to the specified synchronizer without storing it locally first. This also means it will _not_ be synchronized to other synchronizers automatically.
+
+**Arguments**
+
+- `synchronizerId`: `com.digitalasset.canton.topology.SynchronizerId`
+- `participantId`: `com.digitalasset.canton.topology.ParticipantId`
+- `synchronize`: `Option[com.digitalasset.canton.config.NonNegativeDuration]`
+- `mustFullyAuthorize`: `Boolean`
+- `store`: `Option[com.digitalasset.canton.topology.admin.grpc.TopologyStoreId]`
 
 **Returns:** `com.digitalasset.canton.topology.transaction.SignedTopologyTransaction[com.digitalasset.canton.topology.transaction.TopologyChangeOp,com.digitalasset.canton.topology.transaction.SynchronizerTrustCertificate]`
 
@@ -9118,7 +9291,7 @@ Parameters:
 
 - `predecessorState`: Retrieved using sequencer.topology.transactions.sequencer_lsu_state
 - `synchronizerParameters`: Synchronizer parameters of the node
-- `ignorePsidCheck`: If true, it will not be checked that that current physical synchronizer id matches the successor in the topology state. Should be used *only* in disaster recovery scenarios (roll forward).
+- `ignorePsidCheck`: If true, skips the optional consistency check that the current physical synchronizer id matches the successor in the topology state. Should be used *only* in disaster recovery scenarios (roll forward). Unless an explicit lsu-sequencing-bounds-override is configured, the snapshot must contain an effective, fully authorized LSU announcement naming the current physical synchronizer id and yield its sequencing bounds.
 
 **Arguments**
 
@@ -9597,6 +9770,33 @@ Download key pair.
 **Returns:** `com.google.protobuf.ByteString`
 
 
+<div id="keys.secret.download_signing_private_key_pkcs8_encrypted_2" />
+
+### `keys.secret.download_signing_private_key_pkcs8_encrypted_2`
+
+Download the private key of a signing key pair as an encrypted PKCS#8 file content.
+
+Download the private key of a signing key pair as an encrypted PKCS#8 PEM.
+
+The result is a standard file (PBES2 with PBKDF2-HMAC-SHA256 and AES-256-CBC) that tools such as `openssl` read with the password, for example to keep the key on a machine that has no Canton.
+
+The key is encrypted with the password when it leaves the node, and again, in the format above, before this command returns it: it is never in clear text on the wire or in the result.
+
+The node must allow key download with `canton.parameters.enable-key-download = yes`.
+
+Parameters:
+
+- `fingerprint`: The identifier of the signing key pair to download.
+- `password`: The password to encrypt the key with, and to read the result.
+
+**Arguments**
+
+- `fingerprint`: `com.digitalasset.canton.crypto.Fingerprint`
+- `password`: `String`
+
+**Returns:** `String`
+
+
 <div id="keys.secret.download_to_2" />
 
 ### `keys.secret.download_to_2`
@@ -9967,6 +10167,17 @@ Returns the metric with the given name and optionally matching attributes, or er
 **Returns:** `com.digitalasset.canton.metrics.MetricValue.Summary`
 
 
+<div id="metrics.help_2" />
+
+### `metrics.help_2`
+
+Help for specific commands (use help() or help("method") for more information).
+
+**Arguments**
+
+- `methodName`: `String`
+
+
 <div id="metrics.list_2" />
 
 ### `metrics.list_2`
@@ -10014,9 +10225,9 @@ Get the current configured request throughput cap.
 
 **Arguments**
 
-- `requestType`: `com.digitalasset.canton.sequencing.protocol.SubmissionRequestType`
+- `name`: `String`
 
-**Returns:** `Option[com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.IndividualThroughputCapConfig]`
+**Returns:** `Option[com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.ThroughputCapByMessageTypeConfig]`
 
 
 <div id="traffic_control.help_1" />
@@ -10046,6 +10257,15 @@ Use this command to get the last traffic state update of each member. It will be
 **Returns:** `com.digitalasset.canton.synchronizer.sequencer.traffic.SequencerTrafficStatus`
 
 
+<div id="traffic_control.list_throughput_caps" />
+
+### `traffic_control.list_throughput_caps`
+
+List all named throughput cap settings.
+
+**Returns:** `Map[String,com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.ThroughputCapByMessageTypeConfig]`
+
+
 <div id="traffic_control.set_lsu_state" />
 
 ### `traffic_control.set_lsu_state`
@@ -10067,12 +10287,12 @@ Use this command on the new synchronizer with an output of `get_lsu_traffic_cont
 
 Set the request throughput caps.
 
-Throughput caps set general limits on the number of requests being accepted to protect the general availability of the system. Supported request types are: "confirmation request" and "topology transaction" Note that this option has only an effect if the caps are enabled. Upon restart, the caps will be reset to their original configuration settings.
+Throughput caps set general limits on the number of requests being accepted to protect the general availability of the system. Settings are identified by name and specify the message type and observation period. Note that this option has only an effect if the caps are enabled. Upon restart, the caps will be reset to their original configuration settings.
 
 **Arguments**
 
-- `requestType`: `com.digitalasset.canton.sequencing.protocol.SubmissionRequestType`
-- `config`: `com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.IndividualThroughputCapConfig`
+- `name`: `String`
+- `config`: `com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.ThroughputCapByMessageTypeConfig`
 
 
 <div id="traffic_control.set_traffic_balance" />
@@ -10156,7 +10376,7 @@ Set includeOnboardingMembers to true to also return members that traffic was pur
 
 Return the traffic state of the given members at a specific timestamp.
 
-Use this command to get the traffic state of specified members at a given timestamp. Set includeOnboardingMembers to true to also return members that traffic was purchased for before they joined the synchronizer.
+Use this command to get the traffic state of specified members at a given timestamp. An empty member list returns all members (except sequencers) registered at the timestamp, including disabled ones. Members that left the topology are returned as they were when they last consumed traffic (with full base traffic if they never did). A consumption at the timestamp is included, whereas a top-up sequenced at the timestamp only takes effect right after it. Fails if the sequencer has not sequenced up to the timestamp yet, if the timestamp is at or below the pruning or onboarding point, or before the upgrade time on the successor of a long-term synchronizer upgrade. Set includeOnboardingMembers to true to also return members that traffic was purchased for before they joined the synchronizer.
 
 **Arguments**
 
@@ -10196,7 +10416,7 @@ Delete a request throughput cap.
 
 **Arguments**
 
-- `requestType`: `com.digitalasset.canton.sequencing.protocol.SubmissionRequestType`
+- `name`: `String`
 
 
 <div id="traffic_control.update_throughput_cap" />
@@ -10207,8 +10427,8 @@ Update the current configured request throughput cap.
 
 **Arguments**
 
-- `requestType`: `com.digitalasset.canton.sequencing.protocol.SubmissionRequestType`
-- `update`: `com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.IndividualThroughputCapConfig => com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.IndividualThroughputCapConfig`
+- `name`: `String`
+- `update`: `com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.ThroughputCapByMessageTypeConfig => com.digitalasset.canton.synchronizer.sequencer.BlockSequencerConfig.ThroughputCapByMessageTypeConfig`
 
 
 ## Mediator Administration Commands
@@ -10722,6 +10942,33 @@ Download key pair.
 **Returns:** `com.google.protobuf.ByteString`
 
 
+<div id="keys.secret.download_signing_private_key_pkcs8_encrypted_1" />
+
+### `keys.secret.download_signing_private_key_pkcs8_encrypted_1`
+
+Download the private key of a signing key pair as an encrypted PKCS#8 file content.
+
+Download the private key of a signing key pair as an encrypted PKCS#8 PEM.
+
+The result is a standard file (PBES2 with PBKDF2-HMAC-SHA256 and AES-256-CBC) that tools such as `openssl` read with the password, for example to keep the key on a machine that has no Canton.
+
+The key is encrypted with the password when it leaves the node, and again, in the format above, before this command returns it: it is never in clear text on the wire or in the result.
+
+The node must allow key download with `canton.parameters.enable-key-download = yes`.
+
+Parameters:
+
+- `fingerprint`: The identifier of the signing key pair to download.
+- `password`: The password to encrypt the key with, and to read the result.
+
+**Arguments**
+
+- `fingerprint`: `com.digitalasset.canton.crypto.Fingerprint`
+- `password`: `String`
+
+**Returns:** `String`
+
+
 <div id="keys.secret.download_to_1" />
 
 ### `keys.secret.download_to_1`
@@ -11090,6 +11337,17 @@ Returns the metric with the given name and optionally matching attributes, or er
 - `attributes`: `Map[String,String]`
 
 **Returns:** `com.digitalasset.canton.metrics.MetricValue.Summary`
+
+
+<div id="metrics.help_1" />
+
+### `metrics.help_1`
+
+Help for specific commands (use help() or help("method") for more information).
+
+**Arguments**
+
+- `methodName`: `String`
 
 
 <div id="metrics.list_1" />

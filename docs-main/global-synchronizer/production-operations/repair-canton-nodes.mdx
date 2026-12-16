@@ -1,6 +1,6 @@
 ---
 title: "Repair Canton Nodes"
-description: "Recovering a participant node from a lost synchronizer, rehydrating a participant node, and unblocking a participant node synchronizer connection"
+description: "Recovering a participant node from a lost synchronizer, rehydrating a participant node, unblocking a participant node synchronizer connection, and repairing reassignments"
 ---
 
 {/* COPIED_START source="docs-website:docs/replicated/canton/3.5/participant/howtos/recover/repairing.rst" hash="d2fab628" */}
@@ -186,3 +186,45 @@ If a participant node is unable to process events from a synchronizer, and the p
 As the above steps are powerful but dangerous, you should perform the procedure in the context of technical support.
 
 {/* COPIED_END */}
+
+## Repairing reassignments
+
+A [reassignment](/overview/reference/reassignment-protocol) changes the assignation of a contract in two steps: an unassignment from the source synchronizer, then an assignment to the target synchronizer. If the topology of the target synchronizer changes between the two steps (for example, a stakeholder is no longer hosted on the target synchronizer, or a required package is no longer vetted), the assignment can be impossible. The contract then stays unassigned and cannot be used.
+
+Before using the repair service, check whether you can change the topology of the target synchronizer so that the assignment succeeds. Use the repair commands below only if this is not possible.
+
+The repair command `repair.rollback_unassignment` rolls back an unassignment: the contract is assigned back to the source synchronizer.
+
+Repair commands change only the state of the participant node on which they run. The resulting state is consistent only if the operators of all participant nodes hosting a stakeholder of the contracts run the same command.
+
+To roll back the unassignment with reassignment ID `reassignmentId`, from the source synchronizer `sourceSynchronizerId` to the target synchronizer `targetSynchronizerId`, the participant node administrators need to coordinate as follows:
+
+1. Enable repair commands on each participant node. See [Enabling repair commands](/global-synchronizer/canton-console/advanced-operations#enabling-repair-commands).
+
+2. Disconnect the participant node from all synchronizers:
+
+   ```scala
+   participant.synchronizers.disconnect_all()
+   ```
+
+3. Roll back the unassignment:
+
+   ```scala
+   participant.repair.rollback_unassignment(
+     reassignmentId,
+     source = sourceSynchronizerId,
+     target = targetSynchronizerId,
+   )
+   ```
+
+4. Reconnect the participant node to the synchronizers:
+
+   ```scala
+   participant.synchronizers.reconnect_all()
+   ```
+
+5. Check the logs for errors that begin with "ACS_COMMITMENT", for example "ACS_COMMITMENT_MISMATCH". If there are ACS inconsistencies, refer to [Troubleshoot ACS Commitments](/global-synchronizer/troubleshooting-guide/transaction-failures#troubleshoot-acs-commitments).
+
+6. Disable repair commands by removing the configuration added in step 1 and restarting the participant node. This is important to prevent accidental misuse of the repair commands in the future.
+
+As with the other repair procedures, perform these steps with the help of technical support.
