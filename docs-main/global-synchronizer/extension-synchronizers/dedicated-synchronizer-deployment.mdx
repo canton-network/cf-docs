@@ -192,7 +192,10 @@ The sync operator app ships as the `splice-sync-operator` chart. It keeps its da
 Create `sync-operator-values.yaml`, replacing `SYNC_POSTGRES_HOST` as before:
 
 ```yaml
-sequencerAddress: "dedicated-sync-0-sequencer"
+synchronizers:
+  current:
+    sequencerAddress: "dedicated-sync-0-sequencer"
+    mediatorAddress: "dedicated-sync-0-mediator"
 persistence:
   host: SYNC_POSTGRES_HOST
   secretName: dedicated-sync-pg-secret
@@ -203,7 +206,7 @@ auth:
 
 Replace `OIDC_AUTHORITY_SYNC_OPERATOR_AUDIENCE` with the audience you chose for the app's API, and `OIDC_AUTHORITY_URL` with your OIDC provider's URL, so that `auth.jwksUrl` points to its JWK Set document. The chart requires both values. The app serves the [traffic report](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations#read-the-traffic-report) on its API, and accepts a request only with a token for that audience, signed with a key from that document.
 
-The app reaches the sequencer's Admin API on port 5009, the port the Splice charts use. Install the chart:
+The app reaches the sequencer's Admin API on port 5009 and, during an upgrade, the mediator's on port 5007, the ports the Splice charts use. Install the chart:
 
 ```bash
 helm install sync-operator oci://ghcr.io/digital-asset/decentralized-canton-sync/helm/splice-sync-operator -n dedicated-sync --version ${CHART_VERSION} -f sync-operator-values.yaml --wait
@@ -367,5 +370,5 @@ With the charts:
           port: 443
   ```
 
-- Each sync operator app is its own `splice-sync-operator` release, next to its node's sequencer. The chart names its Deployment and Service `sync-operator-app` whatever the release name, so two apps cannot share a namespace. Set `sequencerAddress` to that node's sequencer, and give each app a `persistence.databaseName` of its own if the apps share a PostgreSQL.
+- Each sync operator app is its own `splice-sync-operator` release, next to its node's sequencer. The chart names its Deployment and Service `sync-operator-app` whatever the release name, so two apps cannot share a namespace. Set `synchronizers.current` to that node's sequencer and mediator, and give each app a `persistence.databaseName` of its own if the apps share a PostgreSQL.
 - Validators connect to every sequencer. Send them the URL of each sequencer's public API, which they list under `sequencers.urls` as described in [Join a dedicated synchronizer](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-traffic#join-a-dedicated-synchronizer).

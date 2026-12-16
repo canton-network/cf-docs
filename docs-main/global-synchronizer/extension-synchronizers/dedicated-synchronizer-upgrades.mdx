@@ -11,56 +11,26 @@ The operator upgrades its dedicated synchronizer with a [logical synchronizer up
 2. **Schedule the upgrade.** Create `sync-operator-lsu-values.yaml`. Pick a topology freeze time and an upgrade time, in UTC, for example `2026-11-20T10:00:00Z`. From the freeze time until the upgrade, no topology changes are possible, so you cannot admit participants. The new serial is the current one plus one. The protocol version can stay the same or go up; `sequencer.physical_synchronizer_id` in the console ends in `::<protocol version>-<serial>`, for example `::37-0`.
 
    ```yaml
-   additionalEnvVars:
-     - name: ADDITIONAL_CONFIG_LSU
-       value: |
-         canton.sync-operator-apps.sync-operator {
-           synchronizer-nodes {
-             current.mediator.admin-api {
-               address = "dedicated-sync-0-mediator"
-               port = 5007
-             }
-             successor {
-               sequencer {
-                 admin-api {
-                   address = "dedicated-sync-1-sequencer"
-                   port = 5009
-                 }
-                 internal-api {
-                   address = "dedicated-sync-1-sequencer"
-                   port = 5008
-                 }
-                 external-public-api-url = "SUCCESSOR_SEQUENCER_PUBLIC_URL"
-               }
-               mediator.admin-api {
-                 address = "dedicated-sync-1-mediator"
-                 port = 5007
-               }
-             }
-           }
-           lsu {
-             topology-freeze-time {
-               type = "timestamp"
-               time = "TOPOLOGY_FREEZE_TIME"
-             }
-             upgrade-time {
-               type = "timestamp"
-               time = "UPGRADE_TIME"
-             }
-             new-physical-synchronizer-serial = 1
-             new-physical-synchronizer-protocol-version = "NEW_PROTOCOL_VERSION"
-           }
-         }
+   synchronizers:
+     successor:
+       sequencerAddress: "dedicated-sync-1-sequencer"
+       mediatorAddress: "dedicated-sync-1-mediator"
+       sequencerPublicUrl: "SUCCESSOR_SEQUENCER_PUBLIC_URL"
+   lsu:
+     topologyFreezeTime: "TOPOLOGY_FREEZE_TIME"
+     upgradeTime: "UPGRADE_TIME"
+     newPhysicalSynchronizerSerial: 1
+     newPhysicalSynchronizerProtocolVersion: "NEW_PROTOCOL_VERSION"
    ```
 
-   `SUCCESSOR_SEQUENCER_PUBLIC_URL` is the new sequencer's URL. Helm replaces the whole `additionalEnvVars` list from a later values file, so keep every entry the app needs in this one list. Apply it:
+   `SUCCESSOR_SEQUENCER_PUBLIC_URL` is the new sequencer's URL, which participants connect to after the upgrade. Helm adds these values to the ones in `sync-operator-values.yaml`, where `synchronizers.current` stays on the current nodes until the upgrade is done. Apply them:
 
    ```bash
    helm upgrade sync-operator oci://ghcr.io/digital-asset/decentralized-canton-sync/helm/splice-sync-operator -n dedicated-sync --version ${CHART_VERSION} -f sync-operator-values.yaml -f sync-operator-lsu-values.yaml --wait
    ```
 
 3. **Let it run.** At the topology freeze time, the app announces the upgrade and prepares the successor nodes from the current ones. At the upgrade time, participants connect to the successor, and the app moves the traffic state to it. It logs `Successfully transferred LSU traffic control state to successor sequencer` once the traffic state is across. If the app restarts after that, it logs `Successor sequencer has already been initialized with the LSU traffic control state` instead.
-4. **Clean up.** The app follows the successor by itself. Only after one of those log lines, set `sequencerAddress: "dedicated-sync-1-sequencer"` in `sync-operator-values.yaml` and upgrade the release without `sync-operator-lsu-values.yaml`. Before that, the successor has no traffic state yet, and it does not process transactions without one. If you remove the upgrade values but leave `sequencerAddress` on the old sequencer, the app does not start.
+4. **Clean up.** The app follows the successor by itself. Only after one of those log lines, set `synchronizers.current` in `sync-operator-values.yaml` to `dedicated-sync-1-sequencer` and `dedicated-sync-1-mediator`, and upgrade the release without `sync-operator-lsu-values.yaml`. Before that, the successor has no traffic state yet, and it does not process transactions without one. If you remove the upgrade values but leave `synchronizers.current` on the old nodes, the app does not start.
    - Read the [traffic report](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations#read-the-traffic-report) up to the present before you remove the upgrade values. While they are set, the report covers the time before and after the upgrade. Afterwards it only covers the time after the upgrade.
    - Point `console.conf` at `dedicated-sync-1-sequencer` and `dedicated-sync-1-mediator`.
    - Send your members the new sequencer URL. A validator app reapplies the `url` or `sequencers` in `extraDomains` each time it starts.
@@ -88,36 +58,31 @@ An upgrade fails if its upgrade time passes and the successor nodes do not take 
    ```
 
    Expose the new sequencer's public API under a new URL, such as `https://sequencer-2.dedicated.YOUR_HOSTNAME`. The failed successor nodes, `dedicated-sync-1`, are not used again and can be uninstalled.
-2. **Restart the sync operator app on the new nodes.** Read the [traffic report](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations#read-the-traffic-report) up to the failed upgrade's upgrade time first, because the new nodes do not have the earlier traffic history. Then create `sync-operator-roll-forward-values.yaml`:
+2. **Restart the sync operator app on the new nodes.** Read the [traffic report](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations#read-the-traffic-report) up to the failed upgrade's upgrade time first, because the new nodes do not have the earlier traffic history. Then point `synchronizers.current` in `sync-operator-values.yaml` at the new nodes:
+
+   ```yaml
+   synchronizers:
+     current:
+       sequencerAddress: "dedicated-sync-2-sequencer"
+       mediatorAddress: "dedicated-sync-2-mediator"
+       sequencerPublicUrl: "NEW_SEQUENCER_PUBLIC_URL"
+   ```
+
+   `NEW_SEQUENCER_PUBLIC_URL` is the new sequencer's URL. The chart has no values for the old nodes and the roll-forward itself, so set them in the app's configuration. Create `sync-operator-roll-forward-values.yaml`:
 
    ```yaml
    additionalEnvVars:
      - name: ADDITIONAL_CONFIG_ROLL_FORWARD_LSU
        value: |
          canton.sync-operator-apps.sync-operator {
-           synchronizer-nodes {
-             current {
-               sequencer {
-                 internal-api {
-                   address = "dedicated-sync-2-sequencer"
-                   port = 5008
-                 }
-                 external-public-api-url = "NEW_SEQUENCER_PUBLIC_URL"
-               }
-               mediator.admin-api {
-                 address = "dedicated-sync-2-mediator"
-                 port = 5007
-               }
+           synchronizer-nodes.legacy {
+             sequencer.admin-api {
+               address = "dedicated-sync-0-sequencer"
+               port = 5009
              }
-             legacy {
-               sequencer.admin-api {
-                 address = "dedicated-sync-0-sequencer"
-                 port = 5009
-               }
-               mediator.admin-api {
-                 address = "dedicated-sync-0-mediator"
-                 port = 5007
-               }
+             mediator.admin-api {
+               address = "dedicated-sync-0-mediator"
+               port = 5007
              }
            }
            roll-forward-lsu {
@@ -127,7 +92,7 @@ An upgrade fails if its upgrade time passes and the successor nodes do not take 
          }
    ```
 
-   `NEW_SEQUENCER_PUBLIC_URL` is the new sequencer's URL. The new serial is the failed upgrade's serial plus one. Set `sequencerAddress: "dedicated-sync-2-sequencer"` in `sync-operator-values.yaml`, and upgrade the release with the roll-forward values in place of `sync-operator-lsu-values.yaml`:
+   The new serial is the failed upgrade's serial plus one. Helm replaces the whole `additionalEnvVars` list from a later values file, so keep every entry the app needs in this one list. Upgrade the release with the roll-forward values in place of `sync-operator-lsu-values.yaml`:
 
    ```bash
    helm upgrade sync-operator oci://ghcr.io/digital-asset/decentralized-canton-sync/helm/splice-sync-operator -n dedicated-sync --version ${CHART_VERSION} -f sync-operator-values.yaml -f sync-operator-roll-forward-values.yaml --wait
