@@ -200,15 +200,14 @@ The graph *G* is **causally consistent for the contract** *c* on *X* if all of t
 
 **Definition: Causal consistency for a key**
 
-Let *G* be a causality graph and *X* be a set of actions on a key *k* that belong to transactions in *G*.
+Let *G* be a causality graph and *X* be a set of [actions on a key](/overview/reference/ledger-model/structure#def-node-on) *k* that belong to transactions in *G*.
 The graph *G* is **causally consistent for the key** *k* on *X* if all of the following hold:
 
-- All **Create** and consuming **Exercise** actions in *X* are totally ordered in *G*'s action order
-  and **Create**s and consuming **Exercise**s alternate, starting with **Create**.
-  Every consecutive **Create**-**Exercise** pair acts on the same contract.
+- Every transaction in *G* that contains an action in *X* is [consistent for *k*](/overview/reference/ledger-model/integrity#def-key-consistency).
 
-- All **NoSuchKey** actions in *X* are action-ordered with respect to all **Create** and consuming **Exercise** actions in *X*.
-  No **NoSuchKey** action is action-ordered between a **Create** action and its subsequent consuming **Exercise** action in *X*.
+- For every **QueryByKey** action *q* in *X* and every contract *c* in the result of *q*,
+  *X* contains a **Create** action on *c* that precedes *q* in *G*'s action order,
+  and every consuming **Exercise** action on *c* in *X* follows *q* in *G*'s action order.
 
 </Callout>
 
@@ -263,8 +262,8 @@ The *X*-minimal consistent causality graph looks as follows, where the actions i
 
 Another example of a minimal causality graph is shown below.
 At the top, the transactions *tx1* to *tx4* create an *Iou* for Alice, exercise two non-consuming choices on it, and transfer the *Iou* to the painter.
-At the bottom, *tx5* asserts that there is no key for an Account contract for the painter.
-Then, *tx6* creates an such account with balance 0 and *tx7* deposits the painter's *Iou* from *tx4* into the account, updating the balance to 1.
+At the bottom, *tx5* queries the key of an Account contract for the painter and finds no contract.
+Then, *tx6* creates such an account with balance 0 and *tx7* deposits the painter's *Iou* from *tx4* into the account, updating the balance to 1.
 
 {/* https://app.lucidchart.com/documents/edit/b9d84f0f-e459-427c-86b8-c767662af326 */}
 
@@ -277,10 +276,10 @@ Moreover, transaction *tx2* and *tx3* are unordered in this causality graph even
 However, as both actions are non-consuming, they do not interfere with each other and could therefore be parallelized, too.
 Alice and the Bank accordingly may observe them in different orders.
 
-The **NoSuchKey** action in *tx5* must be ordered with respect to the two Account **Create** actions in *tx6* and *tx7* and the consuming **Exercise** on the Account contract in *tx7*, by the key consistency conditions.
-For this set of transactions, consistency allows only one such order: *tx5* comes before *tx6* because *tx7* is atomic: *tx5* cannot be interleaved with *tx7*, e.g., between the consuming **Exercise** of the *Acc Bank P P 0* and the **Create** of the updated account *Acc Bank P P 1*.
-
-**NoSuchKey** actions are similar to non-consuming **Exercise**s and **Fetch**es of contracts when it comes to causal ordering: If there were another transaction *tx5'* with a **NoSuchKey** *(Acc, Bank, P)* action, then *tx5* and *tx5'* need not be ordered, just like *tx2* and *tx3* are unordered.
+The **QueryByKey** action in *tx5* has an empty result, so it need not be ordered with respect to the Account **Create** actions in *tx6* and *tx7* or the consuming **Exercise** on the Account contract in *tx7*.
+Key consistency does not check that a key has no active contract.
+So *tx5* may come after *tx6* in a topological sort of the causality graph, even though the account created in *tx6* has the queried key.
+If *tx5* had reported the account created in *tx6*, *tx5* would have to come after *tx6* and before *tx7*, like a **Fetch** of the account.
 
 ### From Causality Graphs to Ledgers
 
@@ -324,13 +323,13 @@ Conversely, a sequence of commits *L* yields a causality graph <em>G</em><sub>L<
 
 There are now two consistency definitions:
 
-- [Ledger Consistency](/overview/reference/ledger-model/integrity#definition) according to Canton Ledger Model
+- [Ledger Consistency](/overview/reference/ledger-model/integrity#definition) and [key consistency](/overview/reference/ledger-model/integrity#key-consistency) according to Canton Ledger Model
 
 - [Consistency of causality graph](#def-consistency-causality-graph)
 
 Fortunately, the two definitions are equivalent:
-If *G* is a consistent causality graph, then the topological sort is ledger consistent.
-Conversely, if the sequence of commits *L* is ledger consistent, <em>G</em><sub>L</sub> is a consistent causality graph, and so is the reduction <em>reduce(G</em><sub>L</sub><em>)</em>.
+If *G* is a consistent causality graph, then the topological sort is ledger consistent and key consistent.
+Conversely, if the sequence of commits *L* is ledger consistent and key consistent, <em>G</em><sub>L</sub> is a consistent causality graph, and so is the reduction <em>reduce(G</em><sub>L</sub><em>)</em>.
 
 ## Local Ledgers
 
@@ -348,14 +347,17 @@ A party *P* is a **stakeholder informee** of an action *act* if all of the follo
 
 </Callout>
 
-An **Exercise** and **Fetch** action acts on the input contract, a **Create** action on the created contract, and a **NoSuchKey** action does not act on a contract.
-So for a **NoSuchKey** action, the stakeholder informees are the key maintainers.
+An **Exercise** and **Fetch** action acts on the input contract, a **Create** action on the created contract, and a **QueryByKey** action does not act on a contract.
+So for a **QueryByKey** action, the stakeholder informees are the key maintainers.
 
 <Callout icon="book-open">
 
 **Definition: Causal consistency for a party**
 
-A causality graph *G* is **consistent for a party** *P* (*P*-consistent) if *G* is consistent on all the actions that *P* is a stakeholder informee of.
+A causality graph *G* is **consistent for a party** *P* (*P*-consistent) if all of the following hold:
+
+- *G* is causally consistent for every contract *c* on the actions on *c* that *P* is a stakeholder informee of.
+- *G* is causally consistent for every key *k* that *P* is a maintainer of on all the actions on *k*.
 
 </Callout>
 
@@ -407,9 +409,9 @@ that correspond to **Create** and consuming **Exercise** actions in the ledger-e
 
 <Note>
 
-The transactions output by the [Update Service](/sdks-tools/api-reference/ledger-api-services#update-service) omit **Fetch** and **NoSuchKey** actions
+The transactions output by the [Update Service](/sdks-tools/api-reference/ledger-api-services#update-service) omit **Fetch** and **QueryByKey** actions
 that are part of the transactions in the local ledger.
-The **Fetch** and **NoSuchKey** actions are thus removed before the [Update Service](/sdks-tools/api-reference/ledger-api-services#update-service) outputs the transactions.
+The **Fetch** and **QueryByKey** actions are thus removed before the [Update Service](/sdks-tools/api-reference/ledger-api-services#update-service) outputs the transactions.
 
 </Note>
 

@@ -1,6 +1,6 @@
 ---
 title: "POST /v2/events/events-by-contract-id"
-description: "Get the create and the consuming exercise event for the contract with the provided ID. No events will be returned for contracts that have been pruned because they have already been archived before the latest pruning offset. If the contract cannot be found for the request, or all the contract-events are filtered, a CONTRACT_EVENTS_NOT_FOUND error will be raised."
+description: "Get the create and the consuming exercise event for the contract with the provided ID. This endpoint does not accept ``filters_by_contract_id`` in ``EventFormat``. No events will be returned for contracts that have been pruned because they have already been archived before the latest pruning offset. If the contract cannot be found for the request, or all the contract-events are filtered, a CONTRACT_EVENTS_NOT_FOUND error will be raised."
 api: "POST http://localhost:7575/v2/events/events-by-contract-id"
 authMethod: "bearer"
 playground: "interactive"
@@ -15,14 +15,14 @@ sidebarTitle: "/v2/events/events-by-contract-id"
 
 
 
-  <p class="x2mdx-ref-summary">Get the create and the consuming exercise event for the contract with the provided ID. No events will be returned for contracts that have been pruned because they have already been archived before the latest pruning offset. If the contract cannot be found for the request, or all the contract-events are filtered, a CONTRACT_EVENTS_NOT_FOUND error will be raised.</p>
+  <p class="x2mdx-ref-summary">Get the create and the consuming exercise event for the contract with the provided ID. This endpoint does not accept ``filters_by_contract_id`` in ``EventFormat``. No events will be returned for contracts that have been pruned because they have already been archived before the latest pruning offset. If the contract cannot be found for the request, or all the contract-events are filtered, a CONTRACT_EVENTS_NOT_FOUND error will be raised.</p>
 
 
 <div class="x2mdx-ref-badges">
 
   <span class="x2mdx-ref-badge x2mdx-ref-badge--protocol">OpenAPI</span>
 
-  <a class="x2mdx-ref-badge x2mdx-ref-badge--changed" href="#history-updated-3-7">Updated 3.7</a>
+  <a class="x2mdx-ref-badge x2mdx-ref-badge--changed" href="#history-updated-3-8">Updated 3.8</a>
 
 </div>
 
@@ -51,7 +51,16 @@ curl --request POST \
         }
       ]
     },
-    "verbose": false
+    "verbose": false,
+    "filtersByContractId": {
+      "contractId": [
+        "<string>"
+      ],
+      "includeCreatedEventBlob": false,
+      "includeInterfaceViews": [
+        "<string>"
+      ]
+    }
   }
 }'
 ```
@@ -75,7 +84,16 @@ payload = json.loads(r'''{
         }
       ]
     },
-    "verbose": false
+    "verbose": false,
+    "filtersByContractId": {
+      "contractId": [
+        "<string>"
+      ],
+      "includeCreatedEventBlob": false,
+      "includeInterfaceViews": [
+        "<string>"
+      ]
+    }
   }
 }''')
 response = requests.request(
@@ -105,7 +123,16 @@ const response = await fetch('http://localhost:7575/v2/events/events-by-contract
         }
       ]
     },
-    "verbose": false
+    "verbose": false,
+    "filtersByContractId": {
+      "contractId": [
+        "<string>"
+      ],
+      "includeCreatedEventBlob": false,
+      "includeInterfaceViews": [
+        "<string>"
+      ]
+    }
   }
 }),
 });
@@ -135,7 +162,16 @@ curl_setopt_array($curl, [
         }
       ]
     },
-    "verbose": false
+    "verbose": false,
+    "filtersByContractId": {
+      "contractId": [
+        "<string>"
+      ],
+      "includeCreatedEventBlob": false,
+      "includeInterfaceViews": [
+        "<string>"
+      ]
+    }
   }
 }
 JSON,
@@ -173,7 +209,16 @@ func main() {
         }
       ]
     },
-    "verbose": false
+    "verbose": false,
+    "filtersByContractId": {
+      "contractId": [
+        "<string>"
+      ],
+      "includeCreatedEventBlob": false,
+      "includeInterfaceViews": [
+        "<string>"
+      ]
+    }
   }
 }`))
   req.Header.Set("Authorization", "Bearer <token>")
@@ -209,7 +254,16 @@ var request = HttpRequest.newBuilder()
         }
       ]
     },
-    "verbose": false
+    "verbose": false,
+    "filtersByContractId": {
+      "contractId": [
+        "<string>"
+      ],
+      "includeCreatedEventBlob": false,
+      "includeInterfaceViews": [
+        "<string>"
+      ]
+    }
   }
 }
 """))
@@ -241,7 +295,16 @@ request.body = <<~JSON
         }
       ]
     },
-    "verbose": false
+    "verbose": false,
+    "filtersByContractId": {
+      "contractId": [
+        "<string>"
+      ],
+      "includeCreatedEventBlob": false,
+      "includeInterfaceViews": [
+        "<string>"
+      ]
+    }
   }
 }
 JSON
@@ -859,6 +922,72 @@ If enabled, values served over the API will contain more information than strict
 
 
 
+
+
+</ParamField>
+
+
+
+<ParamField body="filtersByContractId" type="object">
+OpenAPI type: <code>ContractIdFilter</code>.
+
+
+
+This filter matches contracts of a specific contract ID.
+
+
+
+
+
+<Expandable title="child attributes">
+
+
+
+
+<ParamField body="contractId" type="string[]" required>
+
+
+The ID of the contract. The events related to this contract will be included in the result. Only contract ids known to the participant node at the time of query will be served (in case of streaming queries it must be known when the streaming starts), contract ids that are created later won&#x27;t be visible even with tailing streams. Must be a valid LedgerString (as described in ``value.proto``). Required: must be non-empty
+
+
+
+
+
+
+</ParamField>
+
+
+
+<ParamField body="includeCreatedEventBlob" type="boolean">
+
+
+Whether to include a ``created_event_blob`` in the returned ``CreatedEvent``. Use this to access the contract event payload in your API client for submitting it as a disclosed contract with future commands. Optional
+
+
+
+
+
+
+</ParamField>
+
+
+
+<ParamField body="includeInterfaceViews" type="string[]">
+
+
+Whether to include interface views on the contract in the returned ``CreatedEvent``. Use this to access contract data in a uniform manner in your API client. The ``include_interface_views`` instances MUST each use a unique Interface Identifier. The ``include_interface_views`` need to be valid: corresponding interface should be defined in one of the available packages at the time of the query. Optional: can be empty
+
+
+
+
+
+
+</ParamField>
+
+
+
+
+</Expandable>
 
 
 </ParamField>
@@ -1643,6 +1772,16 @@ Invalid value, Invalid value for: body
 ## History
 
 <div class="x2mdx-ref-history" aria-label="Reference history">
+
+  <div class="x2mdx-ref-history-event x2mdx-ref-history-event--changed" id="history-updated-3-8">
+    <div class="x2mdx-ref-history-event-head">
+      <span class="x2mdx-ref-history-event-label">Updated</span>
+      <code class="x2mdx-ref-history-event-version">3.8</code>
+    </div>
+
+    <p class="x2mdx-ref-history-event-detail">The POST /v2/events/events-by-contract-id operation changed in this snapshot.</p>
+
+  </div>
 
   <div class="x2mdx-ref-history-event x2mdx-ref-history-event--changed" id="history-updated-3-7">
     <div class="x2mdx-ref-history-event-head">

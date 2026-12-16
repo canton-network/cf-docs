@@ -12,7 +12,7 @@ The chart is available starting with Splice 0.9.5.
 
 ## How it works
 
-The monitor runs a Canton console script against the admin API of your participant. On every poll it:
+The monitor runs a Canton console script against the Admin API of your participant. On every poll it:
 
 1. Looks up the synchronizers registered on the participant under the configured aliases (`global` by default).
 2. Lists the topology transactions and the topology proposals on each of these synchronizers that became effective since the previous poll.
@@ -45,20 +45,20 @@ helm install topology-key-monitor oci://ghcr.io/digital-asset/decentralized-cant
 | `expectedSynchronizerAliases` | `[global]` | Aliases of the synchronizers to monitor. |
 | `participant.address` | `participant` | Address of the participant. The default matches the `participant` release installed by the SV and validator Helm deployments. |
 | `participant.adminApiPort` | `5002` | Admin API port of the participant. |
-| `participant.disableAdminApiAuth` | `true` | Set to `false` if authentication is enabled on the admin API of the participant. The monitor then authenticates with the token in the `topology-key-monitor-admin-api-token` secret. See [Participant admin API authentication](#participant-admin-api-authentication). |
+| `participant.disableAdminApiAuth` | `true` from 0.10.4, `false` from 0.11.0 | By default the monitor authenticates with the token in the `topology-key-monitor-admin-api-token` secret. See [Participant Admin API authentication](#participant-admin-api-authentication). Set to `true` if authentication is disabled on the Admin API of the participant. |
 | `pollIntervalSeconds` | `60` | Time between two polls. |
 | `slowQueryThresholdSeconds` | `5` | A topology query that takes longer than this is logged as a warning. |
 | `missingSynchronizerGracePeriodSeconds` | `600` | How long an expected synchronizer can be missing before this is logged as a warning. |
 
-## Participant admin API authentication
+## Participant Admin API authentication
 
-By default the monitor calls the admin API of your participant without credentials. If you have enabled authentication on the participant admin API (`adminApi.disableAuth: false` in the values of the `splice-participant` chart, enabled by default from 0.11.0), the monitor needs credentials of its own.
+If you haven't disabled authentication on the participant Admin API the monitor needs credentials of its own.
 
 <Note>
-Support for authenticating the monitor is available starting with Splice 0.10.4. Authentication on the participant admin API itself is available starting with Splice 0.10.3.
+Support for authenticating the monitor is available starting with Splice 0.10.4. Authentication on the participant Admin API itself is available starting with Splice 0.10.3 and is enabled by default starting with Splice 0.11.0.
 </Note>
 
-The monitor authenticates with a JWT that you sign with a dedicated private key. The participant verifies the signature with the matching self-signed certificate. It accepts the token through an additional authentication service that knows a single user, `topology-key-monitor`, and that only allows the following services of the admin API:
+The monitor authenticates with a JWT that you sign with a dedicated private key. The participant verifies the signature with the matching self-signed certificate. It accepts the token through an additional authentication service that knows a single user, `topology-key-monitor`, and that only allows the following services of the Admin API:
 
 - `com.digitalasset.canton.topology.admin.v30.TopologyManagerReadService`
 - `com.digitalasset.canton.admin.participant.v30.SynchronizerConnectivityService`
@@ -106,17 +106,17 @@ rm -rf "$WORKDIR"
 The token has no expiry. Anyone who obtains it can call the services listed above on your participant, which include operations that disconnect the participant from a synchronizer. Restrict access to the `topology-key-monitor-admin-api-token` secret accordingly. Anyone who can modify the ConfigMap can replace the certificate and thereby sign tokens that the participant accepts as the monitor, so restrict write access to it as well.
 </Warning>
 
-### Enabling the authentication
+### Enabling the authenticated connection
 
 Create the objects before you change any Helm release. Once the participant is configured to use the ConfigMap, its pod does not start without it, and the monitor pod does not start without the Secret.
 
-1. Add the following to the values of your `participant` release and upgrade it. The value only takes effect if authentication is enabled on the participant admin API, and is ignored otherwise.
+1. Add the following to the values of your `participant` release and upgrade it. The value only takes effect if authentication is enabled on the participant Admin API, and is ignored otherwise.
 
    ```yaml
    enableTopologyKeyMonitorAccess: true
    ```
 
-2. Add the following to the values of your `topology-key-monitor` release and upgrade it:
+2. Add the following to the values of your `topology-key-monitor` release and upgrade it. This is not needed starting from 0.11.0 as `participant.disableAdminApiAuth: false` becomes the default.
 
    ```yaml
    participant:

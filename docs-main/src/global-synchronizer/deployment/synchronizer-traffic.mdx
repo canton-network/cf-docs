@@ -11,8 +11,6 @@ import ExternalSpliceMainSpliceRstCodeDocsSrcDeploymentTrafficParsedLiteral88 fr
 
 
 
-{/* COPIED_START source="splice:docs/src/deployment/traffic.rst" hash="0e110a7b" */}
-
 Synchronizer usage incurs operational costs for SVs. For amortizing these costs, improving the incentives for operating an SV, and making Denial Of Service attacks on the network unattractive, synchronizer usage beyond a certain free `base rate` level is charged with so-called `synchronizer fees` paid in [Canton Coin](/overview/understand/glossary#canton-coin-cc). For supporting this functionality, sequencers [keep track](#traffic-accounting-what-counts-as-traffic) of available and consumed traffic for each synchronizer member (most relevantly: for all validator participants). Whenever both the free (base rate) and paid-for (extra) traffic are exhausted for a participant, attempted writes are denied by the sequencer.
 
 SVs, or more specifically SV participants and mediators, have unlimited traffic and are therefore not subject to synchronizer fees themselves. However, it is part of the responsibilities of SV operators to jointly ensure that the fee configuration of the Global Synchronizer is sound and in line with the operational objectives of the network.
@@ -24,7 +22,7 @@ Sequencers keep track of the traffic used by validator participants. `Traffic` i
 Most prominently, traffic is used for Daml workflows as part of the [Canton transaction processing protocol](/overview/learn/how-transactions-work). This includes:
 
 - Confirmation requests; sent when a participant initiates the committing of a ledger transaction.
-- Confirmation responses; sent for participants that host stakeholders of a transaction.
+- Confirmation responses; sent for participants that host stakeholders of a transaction. Since Splice [0.5.11](/global-synchronizer/release-notes/splice#0511) ([CIP-0104](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md), increment 1), protocol-conformant confirmation responses are free, so a participant pays for the transactions it submits, not for the ones it confirms.
 
 Note that not only custom Daml workflows count towards traffic spend but also automated "built-in" workflows such as rewards collection.
 
@@ -36,9 +34,9 @@ In addition to Daml workflow-related messages, participants also use traffic for
 Internally, sequencers maintain various counters per validator participant that correspond to the more easily visible [traffic parameters](#traffic-parameters) introduced next. On a high level, sequencers keep track of:
 
 - The available base rate traffic balance. The base rate is defined as a burst amount over a time window, so that even when fully depleted the available base rate traffic balance recovers fully after a ("window"-long) period of inactivity.
-- The available extra traffic balance. This is traffic that has been [paid for](#traffic-top-ups-how-does-one-“buy”-traffic). The extra traffic balance is only consumed during times at which the base rate traffic balance is fully depleted; i.e., the base rate traffic balance is always consumed first.
+- The available extra traffic balance. This is traffic that has been [paid for](#traffic-top-ups-how-does-one-buy-traffic). The extra traffic balance is only consumed during times at which the base rate traffic balance is fully depleted; i.e., the base rate traffic balance is always consumed first.
 
-When neither base rate nor extra traffic balance is available to a participant, the sequencer will deny further attempts to submit messages for sequencing until either the base rate traffic balance recovers or the extra traffic balance for the participant gets [topped up](#traffic-top-ups-how-does-one-“buy”-traffic). Note that as a safeguard against top-up deadlocks, the validator app will under some conditions [abort ledger submissions](/global-synchronizer/troubleshooting-guide/troubleshooting-methodology#traffic-balance-below-reserved-amount) even if there is still some traffic balance left. This only applies to submissions from the validator app itself! If you run another application against the validator we recommend monitoring the traffic balance and pausing that app if you run out of traffic.
+When neither base rate nor extra traffic balance is available to a participant, the sequencer will deny further attempts to submit messages for sequencing until either the base rate traffic balance recovers or the extra traffic balance for the participant gets [topped up](#traffic-top-ups-how-does-one-buy-traffic). Note that as a safeguard against top-up deadlocks, the validator app will under some conditions [abort ledger submissions](/global-synchronizer/troubleshooting-guide/troubleshooting-methodology#traffic-balance-below-reserved-amount) even if there is still some traffic balance left. This only applies to submissions from the validator app itself! If you run another application against the validator we recommend monitoring the traffic balance and pausing that app if you run out of traffic.
 
 Traffic accounting is "by participant"; all parties hosted on the same participant share the same traffic balance.
 
@@ -63,9 +61,9 @@ This represents an encoded instance of the `SynchronizerFeesConfig` Daml data ty
 
   <ExternalSpliceMainSpliceRstCodeDocsSrcDeploymentTrafficParsedLiteral129 />
 
-- `readVsWriteScalingFactor`: specifies the weight of additional traffic balance subtractions (from a sender's balance) for delivering a synchronizer message to each of its recipients. Delivering messages incurs actual costs for the SVs, even if this cost is much smaller than the cost of ordering and persisting messages. The `readVsWriteScalingFactor` is specified in basis points (parts per 10,000), i.e., a value of 1 means that for each 1000 bytes that need to be delivered to a recipient, 0.1 bytes of traffic will be charged. So for example: At a factor of 4, a 1 MB message with 10 recipients will draw `1,000,000 * (1 + 10 * 0.004) = 1,040,000` bytes from the sending participant's traffic balance.
+- `readVsWriteScalingFactor`: specifies the weight of additional traffic balance subtractions (from a sender's balance) for delivering a synchronizer message to each of its recipients. Delivering messages incurs actual costs for the SVs, even if this cost is much smaller than the cost of ordering and persisting messages. The `readVsWriteScalingFactor` is specified in basis points (parts per 10,000), i.e., a value of 1 means that for each 1000 bytes that need to be delivered to a recipient, 0.1 bytes of traffic will be charged. So for example: At a factor of 4, a 1 MB message with 10 recipients will draw `1,000,000 * (1 + 10 * 0.0004) = 1,004,000` bytes from the sending participant's traffic balance.
 
-- `minTopupAmount`: the minimum amount of traffic that must be bought when buying extra traffic. Keeping this value reasonably high ensures that SVs can amortize the cost of performing the [top-up](#traffic-top-ups-how-does-one-“buy”-traffic) operation, i.e., protects them from disproportionate overhead from processing very small top-ups.
+- `minTopupAmount`: the minimum amount of traffic that must be bought when buying extra traffic. Keeping this value reasonably high ensures that SVs can amortize the cost of performing the [top-up](#traffic-top-ups-how-does-one-buy-traffic) operation, i.e., protects them from disproportionate overhead from processing very small top-ups.
 
 Like all parts of the `AmuletRulesConfig`, the `SynchronizerFeesConfig` is set by SVs via on-ledger voting, as part of DSO governance. The [SV operations docs](/global-synchronizer/deployment/sv-operations#determining-good-synchronizer-traffic-parameters) contain pointers for determining good values for some of these parameters.
 
@@ -195,7 +193,7 @@ splice/memo:purchased-traffic-bytes=250000&member-id=PAR::...&synchronizer-id=..
 
 #### Execution window
 
-By default, the purchase creates a validator reward coupon for the validator that hosts the sending party. The coupon depends on the current round, so the transfer must be executed within about 10 minutes after it is prepared. If you sign the transaction long before it is executed (up to 24h before), add `&forfeit-validator-reward-coupon=true` to the memo to skip the reward coupon.
+By default, the purchase creates a `ValidatorRewardCoupon` whose `user` is the sending party; the validator holding a `ValidatorRight` for that party mints the reward. The coupon depends on the current round, so the transfer must be executed within about 10 minutes after it is prepared. If you sign the transaction long before it is executed (up to 24h before), add `&forfeit-validator-reward-coupon=true` to the memo to skip the reward coupon.
 
 ## Wasted traffic
 
@@ -217,7 +215,6 @@ SV operators are encouraged to monitor wasted traffic across all synchronizer me
 
 Note that wasted traffic is less relevant for SVs themselves, as SV components have unlimited traffic. Note also that SV mediators and sequencers waste traffic as part of their regular operation: They heavily use aggregate submissions where sequencers collect messages from a group of senders and only deliver a single message per recipient once a threshold of individual submissions has been sequenced; sequenced individual submissions beyond the aggregation threshold count as wasted traffic. All that said, should an SV component suddenly exhibit a significant increase in wasted traffic, this likely points to an actual issue that should be investigated.
 
-{/* COPIED_END */}
 
 ## Calculating traffic cost
 
