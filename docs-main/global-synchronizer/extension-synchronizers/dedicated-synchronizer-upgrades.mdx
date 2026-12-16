@@ -11,10 +11,6 @@ The operator upgrades its dedicated synchronizer with a [logical synchronizer up
 2. **Schedule the upgrade.** Create `sync-operator-lsu-values.yaml`. Pick a topology freeze time and an upgrade time, in UTC, for example `2026-11-20T10:00:00Z`. From the freeze time until the upgrade, no topology changes are possible, so you cannot admit participants. The new serial is the current one plus one. The protocol version can stay the same or go up; `sequencer.physical_synchronizer_id` in the console ends in `::<protocol version>-<serial>`, for example `::37-0`.
 
    ```yaml
-   # The app writes the current synchronizer's state here during the upgrade.
-   pvc:
-     size: 1Gi
-     volumeStorageClass: STORAGE_CLASS
    additionalEnvVars:
      - name: ADDITIONAL_CONFIG_LSU
        value: |
@@ -42,7 +38,6 @@ The operator upgrades its dedicated synchronizer with a [logical synchronizer up
                }
              }
            }
-           lsu-dump-path = "/persistent-data/lsu-dump.json"
            lsu {
              topology-freeze-time {
                type = "timestamp"
@@ -58,7 +53,7 @@ The operator upgrades its dedicated synchronizer with a [logical synchronizer up
          }
    ```
 
-   `SUCCESSOR_SEQUENCER_PUBLIC_URL` is the new sequencer's URL. `STORAGE_CLASS` is your cluster's storage class. Helm replaces the whole `additionalEnvVars` list from a later values file, so keep every entry the app needs in this one list. Apply it:
+   `SUCCESSOR_SEQUENCER_PUBLIC_URL` is the new sequencer's URL. Helm replaces the whole `additionalEnvVars` list from a later values file, so keep every entry the app needs in this one list. Apply it:
 
    ```bash
    helm upgrade sync-operator oci://ghcr.io/digital-asset/decentralized-canton-sync/helm/splice-sync-operator -n dedicated-sync --version ${CHART_VERSION} -f sync-operator-values.yaml -f sync-operator-lsu-values.yaml --wait
@@ -96,10 +91,6 @@ An upgrade fails if its upgrade time passes and the successor nodes do not take 
 2. **Restart the sync operator app on the new nodes.** Read the [traffic report](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations#read-the-traffic-report) up to the failed upgrade's upgrade time first, because the new nodes do not have the earlier traffic history. Then create `sync-operator-roll-forward-values.yaml`:
 
    ```yaml
-   # The app writes the old synchronizer's state here during the roll-forward.
-   pvc:
-     size: 1Gi
-     volumeStorageClass: STORAGE_CLASS
    additionalEnvVars:
      - name: ADDITIONAL_CONFIG_ROLL_FORWARD_LSU
        value: |
@@ -129,7 +120,6 @@ An upgrade fails if its upgrade time passes and the successor nodes do not take 
                }
              }
            }
-           lsu-dump-path = "/persistent-data/roll-forward-dump.json"
            roll-forward-lsu {
              new-physical-synchronizer-serial = 2
              new-physical-synchronizer-protocol-version = "NEW_PROTOCOL_VERSION"

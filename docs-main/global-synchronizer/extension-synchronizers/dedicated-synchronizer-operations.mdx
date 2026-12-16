@@ -95,10 +95,10 @@ For example, for November 2026:
 ./traffic-report.sh 2026-11-01T00:00:00Z 2026-12-01T00:00:00Z > traffic-report.json
 ```
 
-If one request fails, the script prints the app's error and writes nothing. The app refuses a range with HTTP status 400, and says which range to request instead, when:
+If one request fails, the script prints the app's error and writes nothing. The app refuses a range with HTTP status 400 when its start or end is not aligned to the 10-minute intervals, or its start is not before its end. It also refuses a range with HTTP status 400, and says which range to request instead, when:
 
 - an interval of the range is not over yet, or the sequencer has not sequenced past its end yet;
-- the sequencer no longer keeps the start of the range, which is the case for intervals older than the retention period once you [prune the sequencer](#prune-the-sequencer);
+- the range starts more than `retentionPeriod` ago and you [prune the sequencer](#prune-the-sequencer), or the sequencer no longer keeps its start, for example because it was pruned by other means;
 - the range starts before the [upgrade](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades) to the sequencer the app runs on. That sequencer does not have the traffic history from before the upgrade.
 
 A participant that leaves the synchronizer is counted up to when it left.
@@ -114,18 +114,20 @@ sequencerPruningConfig:
   retentionPeriod: "45d"
 ```
 
-Every `pruningInterval`, the app prunes the sequencer's data that is older than `retentionPeriod`. Two things follow:
+Every `pruningInterval`, the app prunes the sequencer's data that is older than `retentionPeriod`. Three things follow:
 
-- **Participants that fall behind are disabled.** Before it prunes, the app disables on the sequencer every participant that has not caught up to that point. So a participant that was offline for longer than `retentionPeriod` is disabled.
+- **Participants that fall behind are disabled.** Before it prunes, the app disables on the sequencer every participant that has not caught up to that point. So a participant that was offline for longer than `retentionPeriod` is disabled, including a participant you run yourself.
+- **Sequencers and mediators that fall behind stop pruning.** The app never disables a sequencer or mediator, on any of the synchronizer's nodes. If one has not caught up, the prune fails, nothing is disabled, and the app logs which members hold it back. It retries every `pruningInterval`.
 - **The traffic report covers only the last `retentionPeriod`.** Older intervals can no longer be read. Pick a `retentionPeriod` well above the time between two reports you read. For a report you read once a month, 30 days is too short: the start of the month is pruned by the time you read it. If you also prune the sequencer by other means, keep at least as much.
 
 After an [upgrade](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades), the app starts to prune the new sequencer once it has served for `retentionPeriod`.
 
 ## Monitor traffic
 
-Both charts expose metrics on port 10013. If you run the Prometheus operator, set `metrics.enable: true` in `dedicated-sync-values.yaml` and `sync-operator-values.yaml` to create `ServiceMonitor` resources for them, as described in [Splice Metrics Overview](/global-synchronizer/production-operations/splice-metrics-overview). Without the Prometheus operator, leave it off: the install fails on the missing resource type. These metrics show the app's grants and the traffic the members use:
+Both charts expose metrics on port 10013. If you run the Prometheus operator, set `metrics.enable: true` in `dedicated-sync-values.yaml` and `sync-operator-values.yaml` to create `ServiceMonitor` resources for them, as described in [Splice Metrics Overview](/global-synchronizer/production-operations/splice-metrics-overview). Without the Prometheus operator, leave it off: the install fails on the missing resource type. These metrics show the app's grants, its pruning and the traffic the members use:
 
 - **Grants.** The trigger that sets the limits, `trigger_name="UnlimitedTrafficTrigger"`, reports `splice_trigger_latency_duration_seconds` with `trigger_type="taskbased"` for how long a grant takes and `splice_trigger_completed_total` for grants by `outcome`. Alert when `splice_trigger_completed_total` with `outcome="failure"` goes up for that trigger.
+- **Pruning.** With pruning on, the app reports the same `splice_sequencer_pruning_*` metrics as the SV app's sequencer pruning: how long a prune takes, how many members it disabled, how many hours of history the sequencer holds, and the configured retention.
 - **Member traffic.** On the sequencer, `daml_sequencer_traffic_control_extra_traffic_consumed` per `member` is the traffic the member has used, and `daml_sequencer_traffic_control_extra_traffic_purchased` is its limit. The base traffic is zero, so the consumed value is all the traffic charged to a member. The paymaster pays for what the participants consume.
 
 Import the [Grafana dashboards](/global-synchronizer/production-operations/splice-metrics-overview#grafana-dashboards) from the release bundle: Automations, from `validator-grafana-dashboards/`, shows the grants, and Synchronizer Fees (SV View), from `sv-grafana-dashboards/`, shows member traffic.
