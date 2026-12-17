@@ -227,6 +227,49 @@ In the Coin contract, the Transfer choice has an additional deadline argument, s
 
 
 {/* COPIED_END */}
+
+## Schedule recurring actions
+
+Daml has no built-in scheduler, and Daml 3 doesn't include Daml Triggers. To run an action at a set time or on a schedule, use external automation, such as a cron job or a workflow engine, that submits a command through the Ledger API when the action is due. Keep the timing rules in the contract, so the ledger rejects a run at the wrong time whatever the automation does.
+
+In the following template, each contract is one occurrence of a schedule. `Run` is a consuming choice, so each occurrence can succeed only once, and `assertDeadlineExceeded` from `DA.Assert` rejects runs before `dueAt`. A successful run creates the next occurrence, or ends the schedule after the last one:
+
+```haskell
+import DA.Assert (assertDeadlineExceeded)
+
+template RecurringAction
+  with
+    operator : Party
+    scheduleId : Text
+    occurrence : Int
+    dueAt : Time
+    later : [Time]  -- remaining due times, earliest first; empty for the last run
+  where
+    signatory operator
+
+    choice Run : Optional (ContractId RecurringAction)
+      controller operator
+      do
+        -- Reject runs before the due time.
+        assertDeadlineExceeded "not-due-yet" dueAt
+
+        -- Perform the action here.
+
+        -- Create the next occurrence, or end the schedule.
+        case later of
+          [] -> pure None
+          next :: rest -> Some <$> create this with
+            occurrence = occurrence + 1
+            dueAt = next
+            later = rest
+```
+
+Some points to keep in mind:
+
+- The consuming choice stops an occurrence from succeeding twice, but not the automation from trying twice. Make off-ledger side effects idempotent.
+- To reject runs that come too late, for example after the scheduler was down, also call `assertWithinDeadline` with the latest acceptable time. A rejected run leaves the occurrence active, so add a choice that skips or cancels it.
+- Compute due times for the calendar you need instead of adding fixed durations. A daily action at a local time isn't always 24 hours after the previous one.
+
 {/* COPIED_START source="docs-website:docs/replicated/daml/3.4/sdk/tutorials/smart-contracts/constraints.rst" hash="dc7e974c" */}
 
 # Add constraints to a contract
