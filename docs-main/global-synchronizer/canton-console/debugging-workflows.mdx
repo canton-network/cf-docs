@@ -65,6 +65,86 @@ Verify that all parties involved in the transaction are properly hosted:
 
 If a party isn't mapped to any active participant, the synchronizer can't deliver transaction views to that party's stakeholder.
 
+### Step 5: Inspect Command Status
+
+The participant keeps the status of recent commands in memory: every command still pending, plus the most recent succeeded and failed ones. For each command it records the completion or error, how many contracts the transaction created, archived, exercised, and fetched, the size and number of recipients of the confirmation request, and how long each stage of the transaction protocol took. Use it to see whether a command is still in progress, why it failed, or where its time went.
+
+The commands are preview commands. Enable them in the configuration of the console you use, for example your remote console configuration:
+
+```text
+canton.features.enable-preview-commands = yes
+```
+
+The participant node itself doesn't need this setting.
+
+List the commands that are still pending:
+
+```scala
+@ import com.daml.ledger.api.v2.admin.command_inspection_service.CommandState
+@ participant1.ledger_api.commands.status(state = CommandState.COMMAND_STATE_PENDING)
+```
+
+Look up failed commands. The `commandId` argument matches command IDs by prefix, and `limit` caps the number of results:
+
+```scala
+@ participant1.ledger_api.commands.failed(commandId = "demo-", limit = PositiveInt.one)
+    List(CommandStatus(
+      commandId = 'demo-bad-1',
+      started = 2026-12-17T22:08:10.039133Z,
+      completed = 2026-12-17T22:08:10.085164Z,
+      state = 'COMMAND_STATE_FAILED',
+      completion = Some(
+        DecodedCantonError(
+          code = 'DAML_AUTHORIZATION_ERROR',
+          category = InvalidIndependentOfSystemState,
+          cause = "Interpretation error: Error: node NodeId(0) (...:Cycle:Cycle) requires authorizers alice::1220df1f..., but only bob::1220df1f... were given",
+          ...
+        )
+      ),
+      timings = Seq()
+    ))
+```
+
+Successful commands show the contracts the transaction touched and the time spent in each stage, from interpretation on the submitting participant (`1a`) to indexing the result (`7b`):
+
+```scala
+@ participant1.ledger_api.commands.succeeded(commandId = "demo-ok", limit = PositiveInt.one)
+    List(CommandStatus(
+      commandId = 'demo-ok-1',
+      started = 2026-12-17T22:08:06.998067Z,
+      completed = 2026-12-17T22:08:09.906259Z,
+      state = 'COMMAND_STATE_SUCCEEDED',
+      completion = Some(Status(OK, "")),
+      request = RequestStatistics(requestSize = 2470, recipients = 2, envelopes = 3),
+      update = CommandUpdates(created = 1, archived = 0, exercised = 0, fetched = 0, lookedUpByKey = 0),
+      timings = Seq(
+        1176 ms - 1a_interpretation,
+        474 ms - 1b_request-generation,
+        105 ms - 2a_sequencing,
+        35 ms - 2b_validation-queue,
+        148 ms - 3_validation-conformance,
+        152 ms - 4_validation-conflict,
+        648 ms - 6_mediator-verdict,
+        85 ms - 7a_recordordering,
+        67 ms - 7b_indexing
+      )
+    ))
+```
+
+The authorization error above happened during interpretation, before the command reached the synchronizer, so it has no timings.
+
+The status isn't persisted, so it's lost when the participant restarts. By default the participant keeps up to 1000 pending, 100 succeeded, and 100 failed commands. To change these limits, set them in the participant configuration:
+
+```text
+canton.participants.participant1.parameters.command-progress-tracker {
+  max-pending = 1000
+  max-succeeded = 100
+  max-failed = 100
+}
+```
+
+The same information is available through the experimental [`CommandInspectionService.GetCommandStatus`](/reference/grpc-ledger-api-reference/com-daml-ledger-api-v2-admin/commandinspectionservice/getcommandstatus) Ledger API endpoint, which requires admin rights.
+
 ## Connectivity Issues
 
 ### Synchronizer Connection Failures
@@ -126,6 +206,7 @@ When investigating any issue, work through this sequence:
 4. **Parties** — Are parties correctly hosted? `participant.parties.hosted()`
 5. **Topology** — Are party-to-participant mappings correct? `participant.topology.party_to_participant_mappings.list(syncId)`
 6. **ACS** — Does the on-ledger state match expectations? `participant.testing.acs_search(...)`
+7. **Commands** — What happened to a specific command? `participant.ledger_api.commands.status(...)` (see [Step 5](#step-5-inspect-command-status))
 
 ## Next Steps
 
