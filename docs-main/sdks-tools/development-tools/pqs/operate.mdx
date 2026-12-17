@@ -1153,6 +1153,22 @@ The table below lists the available configuration sources with priority decreasi
 
 {/* COPIED_END */}
 
+### Watermark on a quiet ledger
+
+The watermark advances only when PQS processes a transaction that matches its filter, such as the parties in `--pipeline-filter-parties`. Transactions for other parties move the participant's ledger end but not the watermark, and the same is true when the ledger has no traffic at all. While the parties PQS follows are quiet, the watermark can stay at one offset for hours with PQS healthy and up to date, and the gap between the watermark offset and the participant's ledger end keeps growing.
+
+A flat watermark, or a growing distance to the ledger end, doesn't mean PQS has stalled, so don't alert on either alone. To tell a quiet ledger from a stalled pipeline:
+
+- Check [`/readyz`](#readiness-%2Freadyz). `grpc_up`, `jdbc_connection_pool_up`, and `stream_up` should all be `true`.
+- Watch `app_restarts_total`. It increases each time a recoverable failure restarts the pipeline, so a steady rise points to a restart loop.
+- If the watermark is flat, check whether the participant has new transactions for the parties PQS follows. Only if it does and they don't appear in PQS is the pipeline behind.
+
+### Metric names after the Scribe rename
+
+Scribe was renamed to PQS in PQS 3.6.0, but the Prometheus metric names didn't change. `watermark_ix`, the `pipeline_*` and `jdbc_*` series, `grpc_up`, and the other metrics listed above have no `scribe_` or `pqs_` prefix before or after 3.6.0, so dashboards and alerts that select metrics by name keep working.
+
+What changed is the default OpenTelemetry service name, from `scribe` to `pqs`. If you don't set `OTEL_SERVICE_NAME`, the `service_name` label changes, and so does any label your monitoring stack derives from it, such as `job` when metrics pass through an OpenTelemetry Collector. Update queries and relabeling rules that filter on these labels. Trace span attributes changed prefix as well, for example `scribe.watermark.ix` is now `pqs.watermark.ix`.
+
 ## Recover
 
 {/* COPIED_START source="docs-website:docs/replicated/pqs/3.5/component-howtos/pqs/recover.rst" hash="65e938ee" */}
