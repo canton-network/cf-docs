@@ -1,0 +1,82 @@
+---
+title: "Burning Canton Coin"
+description: "How Canton Coin holders burn CC using a token standard transfer"
+---
+
+Canton Coin (CC) holders can [burn CC](/overview/reference/tokenomics-of-gsync#burn-mint-equilibrium), permanently removing it from circulation, by transferring it to the burn account defined in [CIP-0112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md#4321-special-account-identifiers-for-mint-and-burn). The transfer completes in one step, without recipient acceptance, and creates no recipient holding. It issues no reward coupons. No transfer fee is charged, but the transaction consumes synchronizer traffic as usual.
+
+This page shows how to burn CC using [Splice Portfolio](/global-synchronizer/deployment/validator-docker-compose#wallet-gateway-and-splice-portfolio). The same approach can be used with other [CIP-0056](/overview/reference/cip-0056) token standard wallets that support sending CC transfers to the burn address with a transfer memo.
+
+Burning CC with a token standard transfer is available from Splice [0.11.0](/global-synchronizer/release-notes/splice#0-11-0) onwards.
+
+## Burn CC from a Wallet
+
+<Warning>
+  A burn cannot be undone. Double-check the recipient address and memo before submitting the transfer.
+  If unsure, consider burning a small amount first.
+</Warning>
+
+In the Splice Portfolio app (see [Transfers](/sdks-tools/development-tools/splice-portfolio/transfers) for the general transfer steps):
+
+1. From the **Dashboard** or your primary party view, click **Transfer** to open the **Make a transfer** dialog.
+2. Fill in the form:
+    - **Recipient Address:** the burn address.
+      ```text
+      cip-112_no-owner::1220000000000000000000000000000000000000000000000000000000000000abcd
+      ```
+    - **Select Asset:** Canton Coin.
+    - **Amount:** the amount of CC to burn.
+    - **Expiration Date:** leave the default.
+    - **Description:** the burn memo, exactly as shown.
+      ```text
+      cip-112/memo:receiver.id=cip-112/burn
+      ```
+3. Click **Make Transfer**.
+4. Review the transfer details on the confirmation screen. Check the recipient address, the amount, and the **Description**.
+5. Approve the transaction in your wallet provider UI.
+
+The burn address is a fixed party ID whose fingerprint does not correspond to any private key. It cannot hold CC, and the Splice Daml code rejects every transfer to it that is not a burn. The burn memo is case-sensitive. If the **Description** is not exactly the burn memo, the transfer fails.
+
+CC transfers to other fixed addresses also support [buying synchronizer traffic](/global-synchronizer/deployment/synchronizer-traffic#buying-traffic-with-a-token-standard-transfer) and [managing governance locks](/overview/reference/governance-locks).
+
+## Integrate CC Burning
+
+### Address the Burn Account
+
+To burn CC, exercise `TransferFactory_Transfer` as described in [Executing a factory choice](/appdev/deep-dives/token-standard#executing-a-factory-choice), with the amount of CC to burn. The sender must be a basic account. For V2 transfers, set `actors` to the singleton list containing the sender's owner party.
+
+Wallets that only let users set a receiver party, an amount and a memo send the transfer to the burn address, with the burn memo as the `splice.lfdecentralizedtrust.org/reason` value in `transfer.meta`, as described in [Burn CC from a Wallet](#burn-cc-from-a-wallet). For V2 transfers, the receiver is then the basic account with the burn address as its `owner`, no `provider`, and an empty `id`. For V1 transfers, no `cip-112/receiver.id` metadata entry is required.
+
+To address the burn account explicitly:
+
+- **Token Standard V2:** set `transfer.receiver` to the burn account. See [Token Namespace (v2)](/sdks-tools/sdks/wallet-sdk/wallet-sdk-token-standard-v2-support/index) for accounts in the Wallet SDK.
+  ```json
+  {
+    "owner": null,
+    "provider": null,
+    "id": "cip-112/burn"
+  }
+  ```
+- **Token Standard V1:** set `transfer.receiver` to the burn address, and set `cip-112/receiver.id` in `transfer.meta` to `cip-112/burn`.
+  ```json
+  {
+    "values": {
+      "cip-112/receiver.id": "cip-112/burn"
+    }
+  }
+  ```
+
+For V2 transfers, omit all `cip-112/sender.*` and `cip-112/receiver.*` metadata keys. For V1 transfers, include only the account metadata shown above when addressing the burn account explicitly.
+
+When addressing the burn account explicitly, the memo is optional. Except for the exact burn memo shown above, it must not start with `cip-<number>/memo` (in any letter case) or `splice/memo`.
+
+### Transfer Result
+
+The transfer returns `TransferInstructionResult_Completed` with an empty `receiverHoldingCids`. Any change is returned to the sender in `senderChangeCids`.
+
+The result metadata includes:
+
+- `splice.lfdecentralizedtrust.org/burned`: the amount of CC burned, which equals the transfer amount.
+- `splice.lfdecentralizedtrust.org/reason`: the memo, or `cip-112/memo:receiver.id=cip-112/burn` if the transfer had no memo.
+
+See [Metadata Conventions](/overview/reference/cip-0056#metadata-conventions) for these keys.
