@@ -366,13 +366,12 @@ final case class PublicKey(key: Array[Byte], spec: KeySpec)
 
 In case the driver experiences an error the `Future` of the operation should be failed with a `KmsDriverException`. When the exception's flag retryable is true the caller side, (that is, Canton) performs a retry with exponential backoff. This behavior is suitable for transient errors, such as network issues, resource exhaustion, etc.
 
-If the KMS positively reports that the ciphertext passed to `decryptAsymmetric` is invalid, for
-example because it is malformed or was not encrypted for the key, the `Future` must be failed
-with a `KmsDriverInvalidCiphertextException` instead. Canton then treats the ciphertext as
-invalid, like all other nodes do. Do not use this exception for failures that depend on the KMS
-or its configuration, such as outages, throttling, missing permissions or disabled keys, as this
-can make the node diverge from the others. Drivers that never throw it are safe: all of their
-failures are treated as local failures of the node.
+If the KMS positively reports that the ciphertext passed to `decryptAsymmetric` is invalid, for example, because it is
+malformed or was not encrypted for the key, the `Future` must fail with a `KmsDriverInvalidCiphertextException` instead.
+This ensures Canton deterministically treats the ciphertext as invalid (matching the behavior of nodes using other
+crypto or KMS implementations), rather than treating it as a transient KMS failure and retrying. Do not use this
+exception for failures that depend on the KMS or its configuration, such as outages, throttling, missing permissions
+or disabled keys.
 
 In case of permanent errors, a non-retryable exception should be thrown, which either fails the current operation from where the cryptographic operation is called or causes a fatal error in the Canton node.
 
