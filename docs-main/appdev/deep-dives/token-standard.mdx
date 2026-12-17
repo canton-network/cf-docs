@@ -378,6 +378,15 @@ This allows implementation of [Delivery versus Payment (DVP) Transfer Workflows]
 
 {/* COPIED_END */}
 
+## Committed allocations and non-confirming owners
+
+A committed allocation, created with `committed = True` in the V2 allocation specification, can't be withdrawn by its authorizer before the settlement deadline. That guarantees the executors that the funds stay allocated, but not that settlement succeeds. The owner is a signatory of the allocation: for Canton Coin, `AmuletAllocationV2` is signed by the admin and the owner. Settling archives the allocation, so it needs confirmation from a participant node that hosts the owner. The owner's node can block settlement until the deadline by not confirming, or by unvetting the package.
+
+The protocol doesn't prevent this, so apps that use committed allocations should make blocking unattractive:
+
+- Exclude users whose allocations fail to settle from your workflows quickly. Your app then stalls only briefly, while the user's funds stay locked until the deadline.
+- Set a minimum allocation amount for your workflows, so that blocking a settlement costs the user more than it gains them.
+
 ## Common pitfall: unresolved registry token packages
 
 Your validator must have a registry token's DAR packages installed before it can interpret contracts and transactions involving that token. This is separate from having the Wallet SDK or CLI code that talks to the registry's off-ledger API. If a transfer involving a registry-issued token fails to resolve with an error like `UNRESOLVED_PACKAGE_NAME`, check that the relevant DARs are uploaded and vetted on your validator.
