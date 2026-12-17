@@ -200,6 +200,36 @@ application-specific error recovery.
 For full details, see
 `the proto documentation for the service <com.daml.ledger.api.v2.CommandCompletionService>`.
 
+#### Completions of automatic reassignments
+
+If a command uses contracts from different synchronizers, the
+participant may first reassign them automatically (see
+[Automatic vs. explicit reassignment](/overview/reference/reassignment-protocol#automatic-vs-explicit-reassignment)).
+You then receive several completions for one command: one for each
+unassignment, one for each assignment, and one for the transaction. Each
+successful one has its own update ID.
+
+These completions have the same command ID, but different submission IDs:
+
+| Completion | Submission ID |
+| --- | --- |
+| Transaction | `<submissionId>` (the submission ID of the command) |
+| Unassignment | `<submissionId>-u<suffix>` |
+| Assignment | `<submissionId>-a<suffix>` |
+
+Because of the suffix, the submission ID of such a command can have at
+most 221 characters. Longer ones are rejected with
+[`INVALID_SUBMISSION_ID`](/global-synchronizer/reference/error-codes#error-code-invalid_submission_id).
+
+To find the completion of the transaction, match on both the command ID
+and the submission ID. The completion of a reassignment does not mean
+that the transaction has completed.
+
+`SubmitAndWait` and `SubmitAndWaitForTransaction` wait for the
+completion of the transaction, not of the reassignments. If an automatic
+reassignment fails, the transaction is not submitted and the call returns
+an error.
+
 ### Command Service
 
 Use the **Command Service** when you want to submit a command and wait
