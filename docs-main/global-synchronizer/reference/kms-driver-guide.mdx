@@ -6,8 +6,6 @@ description: "Develop a custom Canton KMS driver."
 {/* COPIED_START source="docs-website:docs/replicated/canton/3.5/participant/tutorials/kms_driver_guide.rst" hash="ac1835f5" */}
 {/* DIVERGES FROM SOURCE: the example jar name referenced a stale "canton-enterprise" artifact, inconsistent with the CantonCommunityApp class in the same example and the canton-open-source-only release assets. Related to github.com/canton-network/cf-docs/issues/1027 */}
 
-# Canton KMS Driver developer guide
-
 ## Introduction
 
 This tutorial describes how to develop a Key Management System (KMS) Driver that allows Canton to perform cryptographic operations using an external KMS or Hardware Security Module (HSM). First the KMS Driver APIs are explained, followed by a guide on how to implement and test a KMS Driver. Finally, the configuration of Canton to run with a KMS Driver is described.
@@ -368,6 +366,13 @@ final case class PublicKey(key: Array[Byte], spec: KeySpec)
 
 In case the driver experiences an error the `Future` of the operation should be failed with a `KmsDriverException`. When the exception's flag retryable is true the caller side, (that is, Canton) performs a retry with exponential backoff. This behavior is suitable for transient errors, such as network issues, resource exhaustion, etc.
 
+If the KMS positively reports that the ciphertext passed to `decryptAsymmetric` is invalid, for example, because it is
+malformed or was not encrypted for the key, the `Future` must fail with a `KmsDriverInvalidCiphertextException` instead.
+This ensures Canton deterministically treats the ciphertext as invalid (matching the behavior of nodes using other
+crypto or KMS implementations), rather than treating it as a transient KMS failure and retrying. Do not use this
+exception for failures that depend on the KMS or its configuration, such as outages, throttling, missing permissions
+or disabled keys.
+
 In case of permanent errors, a non-retryable exception should be thrown, which either fails the current operation from where the cryptographic operation is called or causes a fatal error in the Canton node.
 
 The driver should report its health through the health method, but it should not fail the `Future` with a `KmsDriverException`. Instead it should return a `KmsDriverHealth` instance that indicates the health status of the driver.
@@ -380,6 +385,30 @@ A Canton node periodically queries the health of the driver and reports it as pa
 The Canton KMS Driver API is published on Maven Central:
 
 [https://repo1.maven.org/maven2/com/daml/kms-driver-api_2.13/](https://repo1.maven.org/maven2/com/daml/kms-driver-api_2.13/)
+
+Starting with Canton 3.9.0, it is also published to the `public-maven` repository of Google Artifact Registry, at `https://europe-maven.pkg.dev/da-images/public-maven`.
+
+Resolving artifacts from Google Artifact Registry requires its build plugin. With Maven, add the Artifact Registry wagon extension and the repository to your `pom.xml`:
+
+```xml
+<project>
+  <repositories>
+    <repository>
+      <id>da-public-maven</id>
+      <url>artifactregistry://europe-maven.pkg.dev/da-images/public-maven</url>
+    </repository>
+  </repositories>
+  <build>
+    <extensions>
+      <extension>
+        <groupId>com.google.cloud.artifactregistry</groupId>
+        <artifactId>artifactregistry-maven-wagon</artifactId>
+        <version>2.2.5</version>
+      </extension>
+    </extensions>
+  </build>
+</project>
+```
 
 In your build system of choice, depend on the API as a regular Maven-style artifact with:
 

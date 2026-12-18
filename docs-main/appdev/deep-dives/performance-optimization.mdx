@@ -5,7 +5,6 @@ description: "Scale Canton applications for throughput and latency: network and 
 
 import ExternalCantonMainCommunityAppSrcTestResourcesDocumentationSnippetsCommandServiceMaxCommandsInFlight from "/snippets/external/canton/main/community/app/src/test/resources/documentation-snippets/command-service-max-commands-in-flight.mdx";
 import ExternalCantonMainCommunityAppSrcTestResourcesDocumentationSnippetsSequencerClientThrottling from "/snippets/external/canton/main/community/app/src/test/resources/documentation-snippets/sequencer-client-throttling.mdx";
-import ExternalScribeMainScribeRstCodeDocsUserComponentHowtosPqsOptimizeIndexSql194 from "/snippets/scribe/scribe-rst-code-docs-user-component-howtos-pqs-optimize-index-sql-194.mdx";
 import ExternalCantonMainCommunityAppSrcTestResourcesDocumentationSnippetsCachingConfig from "/snippets/external/canton/main/community/app/src/test/resources/documentation-snippets/caching-configs.mdx";
 import DamlAppdevModulesM7PerformanceL36 from "/snippets/daml-docs/appdev_modules_m7-performance_L36.mdx";
 import DamlAppdevModulesM7PerformanceL45 from "/snippets/daml-docs/appdev_modules_m7-performance_L45.mdx";
@@ -384,7 +383,7 @@ template BatchFoo with
 
 As a rule, the number of views should depend on the number of groups of informee participants you have in your batch choice, not the number of "batches" you process in parallel within one command. An informee's participants group is formed by aggregating the participants that host each stakeholder, or in other words, the set of participants that need to see a particular view.
 
-The informees for the different type of transaction tree nodes are (also see `da-model-projections`):
+The informees for the different type of transaction tree nodes are (also see [projections](/overview/reference/ledger-model/privacy#projection)):
 - create: signatories, observers
 - consuming exercise: signatories, observers, stakeholders of the choice (controller, choice observers)
 - nonconsuming exercise: signatories, stakeholders of the choice (controller, choice observers), but not the observers of the contract
@@ -1115,7 +1114,12 @@ PQS stores contract data in JSONB columns in PostgreSQL. For read-heavy workload
 
 Use the PQS helper function to create JSONB indexes:
 
-<ExternalScribeMainScribeRstCodeDocsUserComponentHowtosPqsOptimizeIndexSql194 />
+```sql
+   call create_index_for_contract('token_wallet_holder_idx',
+                                  'register:DA.Register:Token',
+                                  '(payload->''wallet''->>''holder'')',
+                                  'hash');
+```
 
 This index allows efficient lookups on the wallet holder field without scanning the entire JSONB payload.
 

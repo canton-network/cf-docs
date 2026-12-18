@@ -1,0 +1,48 @@
+```haskell
+template Holding
+  with
+    issuer : Party
+    owner : Party
+    amount : Decimal
+  where
+    signatory issuer, owner
+    ensure amount > 0.0
+
+    -- The owner offers part of the holding to a receiver.
+    -- Nothing moves until the receiver accepts.
+    choice Offer : (ContractId TransferProposal, Optional (ContractId Holding))
+      with
+        receiver : Party
+        transferAmount : Decimal
+      controller owner
+      do
+        assertMsg "insufficient balance" (transferAmount <= amount)
+        proposal <- create TransferProposal with
+          holding = this with amount = transferAmount
+          receiver
+        change <- if transferAmount < amount
+          then Some <$> create this with amount = amount - transferAmount
+          else pure None
+        pure (proposal, change)
+
+template TransferProposal
+  with
+    holding : Holding
+    receiver : Party
+  where
+    signatory holding.issuer, holding.owner
+    observer receiver
+
+    -- The receiver's authority is required to create a holding in their name
+    choice Accept : ContractId Holding
+      controller receiver
+      do create holding with owner = receiver
+
+    choice Reject : ContractId Holding
+      controller receiver
+      do create holding
+
+    choice Withdraw : ContractId Holding
+      controller holding.owner
+      do create holding
+```

@@ -97,13 +97,14 @@ To re-onboard a validator in a Kubernetes deployment and recover the balances of
 
 <ExternalSpliceMainSpliceRstCodeDocsSrcValidatorOperatorValidatorDisasterRecoveryBash140 />
 
-- Uncomment the following lines in the `standalone-validator-values.yaml` file. This will specify a new participant ID for the validator. Replace `put-some-new-string-never-used-before` with a string that was never used before. Make sure to also adjust `nodeIdentifier` to match the same value.
+- Uncomment the following lines in the `standalone-validator-values.yaml` file. This will specify a new participant ID for the validator. Replace `put-some-new-string-never-used-before` with a string that was never used before. Make sure to also adjust `nodeIdentifier` to match the same value. Starting with Splice `0.11.0`, also set `nodeIdentifier` in `participant-values.yaml` to this same value, so that `nodeIdentifier` in `standalone-validator-values.yaml`, `newParticipantIdentifier` and `nodeIdentifier` in `participant-values.yaml` are identical.
 
 <ExternalSpliceMainSpliceRstLiteralMarkerAppsAppSrcPackExamplesSvHelmStandaloneValidatorValuesParticipantBootstrapMigrateToNewParticipantStart />
 
 - Set `enableRepairCommands: true` in `standalone-participant-values.yaml`.
   The participant's repair service is required to import the contracts of your parties.
   Disable it again once the validator is up and running.
+- Starting with Splice `0.11.0`, also set `enableAutoInit: false` in `participant-values.yaml`. The identity comes from the identities dump, so Canton must not create a new one. Keep it set to `false` while the identities dump is configured. Before `0.11.0` this value does not exist.
 
 ### Docker-Compose Deployment
 
@@ -255,7 +256,7 @@ Lastly, we can import the ACS:
 
 <ExternalSpliceMainSpliceRstCodeDocsSrcValidatorOperatorValidatorDisasterRecoveryNone451 />
 
-The party is now hosted on the node and can participat in transactions. The last step is to setup the necessary contracts to allow the validator automation to renew transfer preapprovals and complete transfer commands. To do so, go through the same flow used for initial onboarding of the party, i.e., `/v0/admin/external-party/setup-proposal`, `/v0/admin/external-party/setup-proposal/prepare-accept` and `/v0/admin/external-party/setup-proposal/submit-accept`. For details refer to the [docs for the validator external signing API](/sdks-tools/api-reference/splice-validator-api).
+The party is now hosted on the node and can participate in transactions. The last step is to setup the necessary contracts to allow the validator automation to renew transfer preapprovals and complete transfer commands. To do so, go through the same flow used for initial onboarding of the party, i.e., create a proposal with `/v0/admin/external-party/setup-proposal` and accept it as the external party by preparing, signing and executing the `ExternalPartySetupProposal_Accept` choice through the Ledger API's interactive submission service. For details refer to the [docs for the validator external signing API](/sdks-tools/api-reference/splice-validator-api).
 
 </Tab>
 </Tabs>

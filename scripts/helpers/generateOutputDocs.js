@@ -785,13 +785,14 @@ function formatSnippetContent(content, options, globalOptions = {}) {
         rawLanguage && rawLanguage.toLowerCase() === 'none' ? '' : rawLanguage
 
     switch (displayStyle) {
-        case 'wrapCode':
+        case 'wrapCode': {
             body = trimBlankEdges(body)
-            if (language) {
-                return `\`\`\`${language}\n${body}\n\`\`\``
-            } else {
-                return `\`\`\`\n${body}\n\`\`\``
-            }
+            const fenceMeta = []
+            if (language) fenceMeta.push(language)
+            if (options && options.expandable) fenceMeta.push('expandable')
+            const info = fenceMeta.join(' ')
+            return info ? `\`\`\`${info}\n${body}\n\`\`\`` : `\`\`\`\n${body}\n\`\`\``
+        }
 
         default:
             return content

@@ -177,12 +177,7 @@ function generateMDX(dashboardMetadata, networkData) {
     }
     lines.push(`    },`);
     
-    // Advanced object
-    lines.push(`    advanced: {`);
-    
-    lines.push(`      releaseUrl: ${formatValue(network.advanced.releaseUrl, 3)},`);
-    lines.push(`    },`);
-    
+    lines.push(`    advanced: ${formatValue(network.advanced || {}, 2)},`);
     lines.push(`    endpoint: ${formatValue(network.endpoint, 2)},`);
     lines.push(`    substitutions: ${formatValue(network.substitutions, 2)},`);
     lines.push(`  },`);

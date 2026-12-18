@@ -3,7 +3,8 @@ title: "Cross-Synchronizer DvP Example"
 description: "Worked example of Delivery-versus-Payment settlement across multiple synchronizers using Canton's reassignment protocol"
 ---
 
-This page walks through a Delivery-versus-Payment (DvP) trade between two parties whose assets live on different synchronizers. The example shows how Canton's reassignment protocol enables atomic settlement without requiring all assets to originate on the same infrastructure.
+This page walks through a Delivery-versus-Payment (DvP) trade between two parties whose assets are assigned to different synchronizers.
+The example shows how Canton's reassignment protocol enables atomic settlement without requiring all assets to originate on the same infrastructure.
 
 ## Setup
 
@@ -22,15 +23,23 @@ This page walks through a Delivery-versus-Payment (DvP) trade between two partie
 - `Cash` -- signatory: PaymentBank; owner: Alice. Assigned to Payments Sync.
 - `Securities` -- signatory: SecuritiesDepository; owner: Bob. Assigned to Securities Sync.
 
-Each party's validator is connected to the synchronizers relevant to that party. Alice's validator connects to Payments Sync and Settlement Sync. Bob's validator connects to Securities Sync and Settlement Sync. PaymentBank's and SecuritiesDepository's validators connect to all three.
+Each party's validator is connected to the synchronizers relevant to that party.
+Alice's validator connects to Payments Sync and Settlement Sync.
+Bob's validator connects to Securities Sync and Settlement Sync.
+PaymentBank's and SecuritiesDepository's validators connect to all three.
 
 ## Why Multiple Synchronizers?
 
-The cash and securities contracts live on separate synchronizers for practical reasons: different settlement infrastructures are governed by different entities, may operate under different regulatory regimes, and have distinct performance or cost characteristics. A payments network and a securities settlement system are unlikely to share a single synchronizer.
+The cash and securities contracts are created on different synchronizers for practical reasons: different settlement infrastructures are governed by different entities,
+may operate under different regulatory regimes, and have distinct performance or cost characteristics.
+A payments network and a securities settlement system are unlikely to share a single synchronizer.
 
-A Daml transaction can only consume contracts assigned to the same synchronizer. To settle the DvP atomically -- cash to Bob, securities to Alice, in one indivisible step -- both contracts must first be reassigned to a common synchronizer.
+A Daml transaction can only consume contracts assigned to the same synchronizer. To settle the DvP atomically -- cash to Bob, securities to Alice, 
+in one indivisible step -- both contracts must first be reassigned to a common synchronizer.
 
 ## DvP Workflow
+
+The high level steps of the workflow are presented below.
 
 ### Step 1: Agree on Trade Terms
 
@@ -38,7 +47,11 @@ Alice and Bob agree to a DvP trade (off-ledger, or via a `TradeAgreement` contra
 
 ### Step 2: Connect to Settlement Sync
 
-All validators involved must be connected to the Settlement Sync. In practice, if Settlement Sync is the Global Synchronizer, most validators are already connected. If it is a [dedicated synchronizer](/global-synchronizer/extension-synchronizers/dedicated-synchronizers), the validators for Alice, Bob, PaymentBank, and SecuritiesDepository must each have an active connection before reassignment can proceed.
+All validators involved must be connected to the Settlement Sync.
+In practice, if Settlement Sync is the Global Synchronizer, most validators are already connected.
+If it is a [dedicated synchronizer](/global-synchronizer/extension-synchronizers/dedicated-synchronizers), the validators for Alice, Bob, PaymentBank,
+and SecuritiesDepository must each have an active connection before reassignment can proceed.
+Moreover, the topology must be compatible with the multi-synchronizer workflow (see steps 3 and 4 below).
 
 ### Step 3: Reassign Cash to Settlement Sync
 
@@ -49,9 +62,17 @@ The `Cash` contract is reassigned from Payments Sync to Settlement Sync. This is
 
 After this step, the `Cash` contract can be used in transactions on Settlement Sync but no longer on Payments Sync.
 
+For the reassignment to be possible, the following requirements must be met:
+- Alice and PaymentBank need to be hosted on the Settlement Sync.
+- Template of the `Cash` contract should be vetted by all involved participants on the Settlement Sync.
+
 ### Step 4: Reassign Securities to Settlement Sync
 
 The `Securities` contract is reassigned from Securities Sync to Settlement Sync through the same unassignment/assignment sequence.
+
+For the reassignment to be possible, the following requirements must be met:
+- Bob and SecuritiesDepository need to be hosted on the Settlement Sync.
+- Template of the `Securities` contract should be vetted by all involved participants on the Settlement Sync.
 
 ### Step 5: Atomic Settlement
 
@@ -64,6 +85,20 @@ After settlement, the new contracts can be reassigned to their home synchronizer
 - Alice's new `Securities` contract is reassigned from Settlement Sync back to Securities Sync.
 
 This step is optional. The contracts function on Settlement Sync, but reassigning them back keeps assets on the infrastructure best suited for their lifecycle (future transfers, corporate actions, etc.).
+
+### Manual vs Automatic Reassignments
+
+The workflow above can be executed by submitting several commands:
+
+- creation of the `TradeAgreement`,
+- unassignment and assignment of the `Cash` contract,
+- unassignment and assignment of the `Securities` contract,
+- settlement of the DvP.
+
+ Alternatively, if all the requirements are met when the command to settle the DvP is submitted (vetting, hosting), then the submitting validator will
+first submit the reassignments and then the settlement transaction will be executed.
+In particular, the application does not need to submit the reassignments manually. Note that reassigning the `Cash` and `Securities` contracts back to the
+original synchronizers must be submitted manually.
 
 ## Sequence Diagram
 
@@ -87,7 +122,7 @@ sequenceDiagram
     SS->>XS: Unassign Alice's Securities → Assign to Securities Sync
 ```
 
-## Contract Location at Each State
+## Contract Assignation at Each State
 
 | State | Cash Contract | Securities Contract |
 |------|--------------|---------------------|
@@ -99,15 +134,24 @@ sequenceDiagram
 
 ## Atomicity Boundaries
 
-The reassignment steps (3, 4, and 6) are each two-steps and occur in their own transactions. Between the unassignment transaction and assignment transaction of a contract, that contract is in a "pending assignment" state and
-cannot be used. If the assignment fails (for example, due to a topology change), the contract remains pending until the situation is resolved.
+The reassignment steps (3, 4, and 6) are each two-steps and occur in their own transactions:
+On the source synchronizer for the unaassignment and on the target synchronizer for the assignment.
+Between the unassignment transaction and assignment transaction of a contract, that contract is in a "pending assignment" state and
+cannot be used (it is inactive). If the assignment fails (for example, due to a topology change), the contract remains pending until the situation is resolved.
 
 The settlement step (5) **is atomic**. The Daml transaction either commits in full or not at all. There is no state where Alice has paid cash but not received securities, or vice versa.
 
-This distinction is the key design property: reassignments move contracts to a common synchronizer where an atomic transaction can settle the trade. The reassignment consists of two separate transactions and
-has the possibility of a contract being temporarily unusable, but they do not carry settlement risk -- no value changes hands until the atomic step executes.
+This distinction is the key design property: reassignments allow to change contracts assignation to a common synchronizer so that an atomic transaction can settle the trade.
+The reassignment consists of two separate transactions and has the possibility of a contract being temporarily unusable, 
+but they do not carry settlement risk -- no value changes hands until the atomic step executes.
+
+## Multi-Synchronizer DvP Trade Example
+
+The [Multi-Synchronizer DvP Trade example](https://github.com/canton-network/wallet/tree/main/docs/wallet-integration-guide/examples/scripts/17-multi-sync) runs a DvP trade on LocalNet with the Wallet SDK. In the example, Alice pays Canton Coin for Bob's custom token. Each party allocates its own asset through the token standard and a trading app settles both allocations in one transaction. The global synchronizer serves as the Settlement Sync, so only the token allocation is reassigned before settlement.
 
 ## Further Reading
 
 - [Reassignment Protocol](/overview/reference/reassignment-protocol) -- detailed protocol mechanics for unassignment and assignment
 - [Architecture Overview](/overview/learn/architecture) -- how synchronizers, validators, and the Global Synchronizer fit together
+- [Multi-Synchronizer Operations with the JSON Ledger API and TypeScript](/appdev/modules/m4-multi-synchronizer-tutorial) -- manual and automatic reassignment, and reassignments that fail on a missing party or unvetted package
+- [Multi-Synchronizer DvP Trade example](https://github.com/canton-network/wallet/tree/main/docs/wallet-integration-guide/examples/scripts/17-multi-sync) -- runnable DvP across the global synchronizer and an app synchronizer, using the Wallet SDK on LocalNet

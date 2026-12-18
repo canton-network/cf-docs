@@ -50,6 +50,26 @@ def test_package_release_pages_record_upstream_source_metadata() -> None:
     assert "- changed &lt;placeholder&gt;" in release_page
 
 
+def test_package_release_body_links_use_current_wallet_repo() -> None:
+    module = load_script_module()
+    body = (
+        "## 1.4.0 (2026-06-01)\n\n"
+        "- fix ([#1718](https://github.com/hyperledger-labs/splice-wallet-kernel/pull/1718))\n"
+        "- issue ([#12](https://github.com/hyperledger-labs/splice-wallet-kernel/issues/12))\n"
+        "- feat ([#1682](https://github.com/canton-network/wallet-gateway/pull/1682))\n"
+        "- `@canton-network/wallet-gateway-remote` unchanged"
+    )
+
+    markdown = module.normalize_package_release_body(body)
+
+    assert "https://github.com/canton-network/wallet/pull/1718" in markdown
+    assert "https://github.com/canton-network/wallet/issues/12" in markdown
+    assert "https://github.com/canton-network/wallet/pull/1682" in markdown
+    assert "splice-wallet-kernel" not in markdown
+    assert "github.com/canton-network/wallet-gateway/" not in markdown
+    assert "`@canton-network/wallet-gateway-remote` unchanged" in markdown
+
+
 def test_rst_to_mdx_converts_wallet_sdk_headings_links_and_code_blocks() -> None:
     module = load_script_module()
     rst = """Wallet SDK Release Notes
