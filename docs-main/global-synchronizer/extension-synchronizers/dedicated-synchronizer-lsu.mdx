@@ -1,0 +1,560 @@
+---
+title: "Logical synchronizer upgrade (LSU) of a dedicated synchronizer"
+description: "Runbook for performing a logical synchronizer upgrade (LSU) of a dedicated synchronizer"
+---
+
+<Warning>
+    This guide is work in progress and might contain mistakes. It only contains happy path for now.
+    Recovery from failed LSU and roll-forward procedure will be added later.
+</Warning>
+
+This runbook lists the manual steps to upgrade a dedicated Canton synchronizer to a new physical synchronizer with a
+logical synchronizer upgrade. Unlike on the global synchronizer, there is no SV app that automates most of the steps.
+
+## Overview
+
+### Terms and Definitions
+| Term                            | Meaning                                                                                                    |
+|---------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Logical synchronizer id (LSID)  | Identifies the synchronizer across upgrades. Does not change with the LSU.                                 |
+| Physical synchronizer id (PSID) | LSID plus protocol version and serial. Changes with the LSU. Serial determines the order of physical synchronizers and does not reset with the protocol version change.   |
+| Old nodes                       | The sequencers and mediators of the current physical synchronizer.                                         |
+| Successor nodes                 | The new sequencers and mediators. Each one takes over the identity (uid and keys) of exactly one old node. |
+| Upgrade time                    | The synchronizer time at which participants switch from the old to the new physical synchronizer.          |
+
+### Overview of steps
+
+1. Preparation: successor sequencers and mediators deployed and running with the latest canton binary version
+that supports the protocol version of the successor synchronizer. Canton binary should be upgraded on the participant
+nodes if needed. Participant nodes can also be upgraded after the LSU upgrade time. However, upgrading the participant
+before the LSU upgrade time allows them to seamlessly transition to the successor synchronizer in case the successor
+synchronizer runs with a protocol version that the participant's original canton version doesn't support.
+2. Before the upgrade time (steps 1 to 9): announce the LSU, export the data of the old nodes,
+initialize the successor nodes from it,
+announce the successor sequencers and perform the sanity check of the successors.
+3. At the upgrade time: the participants (validators) switch to the new synchronizer on their own.
+No action is needed on the participants.
+4. After the upgrade time (steps 10 to 11): transfer the traffic state if traffic control is
+enabled, verify the participants.
+5. Cleanup: once all participants are connected to the succesor synchronizer, the old synchronizer nodes can be torn down.
+
+The LSU can be cancelled until the upgrade time (step 10). Recovering from a failure after the upgrade time (
+roll forward) is not covered by this runbook.
+
+<Warning>
+    It is strongly recommended to practice the LSU in a test environment with the configuration as close as
+    possible to the production environment.
+</Warning>
+
+## Prerequisites
+
+To do before starting the runbook steps:
+
+- The Canton binary is upgraded on participant nodes to the version that supports the protocol version of both the
+original and successor synchronizer.
+- The successor sequencers and mediators are deployed and started but not initialized (see the configuration below).
+- The operator can connect via console to the participant nodes and all old and successor nodes
+(mediators and sequencers). Separate console connections to individual nodes can be used.
+
+### To check before starting
+
+**Successor nodes must not initialize themselves.** Each successor sequencer and mediator runs with:
+```hocon
+canton.sequencers.<name>.init {
+  identity.type = manual
+  generate-topology-transactions-and-keys = false
+}
+# same under canton.mediators.<name>.init for the mediators
+```
+
+**Old nodes must allow key download.** The process of each old sequencer and mediator runs with the setting below.
+This setting must be set in the configuration for the node itself. Setting it only in the configuration of the remote
+console is not enough. If it is missing, add it and restart the node
+before [step 4](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#4-export-the-data-of-the-old-nodes).
+
+```hocon
+canton.parameters.enable-key-download = true
+```
+
+If the old nodes keep their private keys in a KMS, the keys cannot be downloaded this way,
+and the key steps in sections 6 and 8 do not apply as written. This case is not covered here.
+
+**Node mapping.** Write down which successor node replaces which old node, for example:
+
+| Old node     | Successor node | Public endpoint of the successor (sequencers only) |
+|--------------|----------------|----------------------------------------------------|
+| `sequencer1` | `sequencer2`   | `https://sequencer2.example.com:443`               |
+| `mediator1`  | `mediator2`    | n/a                                                |
+
+**Nodes access via console.**
+The operator is required to have console access to all old and successor nodes. This can be done in multiple ways,
+including but not limited to: separate console with a single local/remote reference to each node, several consoles with multiple
+local/remote reference to several nodes or any combination of those.
+
+In case of one console connecting to multiple nodes, the console's configuration would look similar to the below example.
+```hocon
+canton {
+  remote-sequencers.sequencer1 {
+    admin-api {address = "<host>", port = <admin port>}
+  }
+  remote-mediators.mediator1 {
+    admin-api {address = "<host>", port = <admin port>}
+  }
+}
+```
+
+Console commands read and write files on the machine where the console runs, not on the machine of the node.
+The file copies in steps 5 and 10 are therefore between the two console hosts.
+With a single console there is only one host, therefore no files have to be copied.
+
+Different commands have to be run on different nodes. The nodes are specified with each command.
+
+Before running any of the snippets, run the imports in each console:
+
+```scala
+import better.files.File
+import com.digitalasset.canton.console.{InstanceReference, MediatorReference, SequencerReference}
+import com.digitalasset.canton.data.CantonTimestamp
+import com.digitalasset.canton.util.BinaryFileUtil
+import com.google.protobuf.ByteString
+```
+In the provided snippets, multiline commands are enclosed in curly braces so that they can be pasted into the console
+without errors.
+
+## LSU steps
+
+### 1. Define the upgrade parameters
+
+On all nodes, specify the LSU parameters: new protocol version, upgrade time, current and new physical synchronizer IDs
+and static parameters.
+
+```scala
+val currentPsid = node.physical_synchronizer_id
+// For sequencer nodes only
+val currentStaticParams = node.synchronizer_parameters.static.get()
+
+// The new physical synchronizer: same logical id, new protocol version, incremented serial.
+// Keep the current protocol version if only the serial should change.
+// Put the desired protocol version here, for example: ProtocolVersion.v38
+val newPv = ProtocolVersion.<your protocol version here>
+val newSerial = NonNegativeInt.tryCreate(currentPsid.serial + 1)
+val newPsid = PhysicalSynchronizerId(currentPsid.logical, newSerial, newPv)
+
+// Leave enough time to finish sections 4 to 11. This can be hours, depending on the
+// amount of topology transactions and keys to be exported and imported.
+val upgradeTime = CantonTimestamp.assertFromInstant(Instant.parse("<e.g. 2027-01-15T10:00:00Z>"))
+```
+See
+[picking upgrade time](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#how-to-select-the-upgrade-time)
+for guidance.
+
+Print the values that the other consoles might need, and keep them:
+
+```scala
+currentPsid.toProtoPrimitive
+newPsid.toProtoPrimitive
+upgradeTime
+currentStaticParams
+```
+
+### 2. Announce the LSU
+
+Every synchronizer owner proposes the same announcement. To see who the owners are and how many
+of them have to sign:
+
+```scala
+{
+  node.topology.decentralized_namespaces
+    .list(
+      store = currentPsid,
+      filterNamespace = currentPsid.logical.namespace.filterString,
+    )
+    .map(r => (r.item.owners, r.item.threshold))
+}
+```
+
+Each decentralized namespace owner must authorize/sign a proposal of the LSU announcement.
+Run the following command on each node that can sign on behalf of a namespace owner::
+
+```scala
+node.topology.lsu.announcement.propose(newPsid, upgradeTime)
+```
+
+### 3. Wait until all old nodes see the announcement
+
+Run this on every old synchronizer node
+```scala
+{
+  node.name -> node.topology.lsu.announcement
+    .list(store = currentPsid)
+    .filter(_.item.successorSynchronizerId == newPsid.opaque)
+    .map(_.item.upgradeTime)
+}
+```
+
+Repeat until every old sequencer and mediator returns exactly one entry with the expected upgrade time.
+An empty list for a node means that the announcement is not effective there yet,
+for example because not enough owners have signed.
+
+From this point on the topology of the synchronizer is frozen:
+topology changes such as onboarding a party are rejected until the LSU is finished or cancelled.
+
+### 4. Export the data of the old nodes
+
+The LSU state of a sequencer can only be exported while an LSU is announced,
+therefore this step must be performed after the announcement in section 3.
+
+Run the following on every old synchronizer node
+```scala
+val exportDir = File("export-dir")
+exportDir.createDirectoryIfNotExists(createParents = true)
+
+{
+  def exportNode(node: InstanceReference): Unit = {
+    // uid
+    BinaryFileUtil.writeByteStringToFile(
+      (exportDir / s"${node.name}-uid").pathAsString,
+      ByteString.copyFromUtf8(node.id.uid.toProtoPrimitive),
+    )
+    // key pairs, one file per key: <node>-key-<fingerprint>-<key name>.keys
+    node.keys.secret.list().foreach { key =>
+      val keyName = key.name.map(_.unwrap).getOrElse("key").replaceAll("[^A-Za-z0-9_.]", "_")
+      node.keys.secret.download_to(
+        key.id,
+        outputFile = (exportDir / s"${node.name}-key-${key.id.unwrap}-$keyName.keys").pathAsString,
+      )
+    }
+  }
+}
+
+exportNode(nodeReference)
+```
+Note that `keys.secret.download_to` accepts an optional `password = Some("...")` to encrypt the exported key pair.
+If used,pass the same password to `upload_from` in section 8.
+
+Remove `canton.parameters.enable-key-download = true` from the node configurations if it was added only for the LSU.
+
+Export the topology state on old sequencers only
+```scala
+{
+  oldSequencer.topology.transactions.sequencer_lsu_state(
+    outputFile = (exportDir / s"${sequencer.name}-lsu-successor-topology-state").pathAsString
+  )
+}
+```
+
+For every old node, check the result with `exportDir.list.map(_.name).toList.sorted`. Expected per old node:
+
+| File                                                 | Nodes      | Used in section 8 |
+|------------------------------------------------------|------------|-------------------|
+| `<node>-uid`                                         | all        | yes               |
+| `<node>-key-<fingerprint>-<name>.keys` (one per key) | all        | yes               |
+| `<node>-lsu-successor-topology-state`                               | sequencers | yes               |
+
+### 5. Copy the export directory to the host of the console connected to the successor node
+
+If one console is connected to both old and new node, the step can be skipped.
+Restricting the access rights and deleting the directory afterwards still apply.
+
+The directory contains the private keys of one or more synchronizer nodes, therefore it should be secured appropriately.
+- Copying to the host of the console connected to the successor node should be done over an encrypted channel (for
+  example `scp -r` or `rsync` over SSH).
+- Restrict access rights to the directory.
+- Delete it on both hosts once the data has been imported on the successor
+nodes ([Successor sequencers import](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#6-2-initialize-successor-sequencers)).
+
+### 6. Initialize the successor nodes
+
+Define the parameters if needed. The PSID string is the value of `newPsid.toProtoPrimitive` printed in step 1.
+
+```scala
+val exportDir = File("export-dir/lsu-export")
+
+val newPsid = PhysicalSynchronizerId.tryFromString("<new PSID from section 3>")
+
+// Static parameters of the new physical synchronizer
+val newStaticParams = StaticSynchronizerParameters.defaults(CryptoConfig(), newPsid.protocolVersion, newPsid.serial)
+```
+
+Compare `newStaticParams` with the `currentStaticParams` printed in section 3.
+Only the protocol version and the serial are expected to differ. If another field differs (
+for example because the synchronizer was created with non-default crypto requirements),
+carry the current value over with `newStaticParams.copy(<field> = <value>)`, unless the change is intended.
+All successor sequencers have to be initialized with the same value.
+
+#### 6.1 Import keys and identity on all successor nodes
+
+Run the following on all successor nodes:
+```scala
+{
+  def importIdentity(node: InstanceReference): Unit = {
+    val oldName = newToOld(node.name)
+    val keyPrefix = s"$oldName-key-"
+
+    exportDir.list
+      .filter(f => f.name.startsWith(keyPrefix) && f.name.endsWith(".keys"))
+      .toList
+      .foreach { f =>
+        val keyName = f.name.stripSuffix(".keys").split("-").last
+        node.keys.secret.upload_from(f.pathAsString, Some(keyName))
+      }
+
+    val uid = UniqueIdentifier.tryFromProtoPrimitive((exportDir / s"$oldName-uid").contentAsString)
+    node.topology.init_id_from_uid(uid)
+    node.health.wait_for_ready_for_initialization()
+  }
+
+  importIdentity(nodeReference)
+}
+```
+
+Check that every successor node now has the id of its predecessor: `successorNode.id`
+on the new console must equal `oldNode.id` for sequencers and mediators.
+
+#### 6.2 Initialize successor sequencers
+
+For each successor sequencer run the following initialization
+```scala
+{
+  successorSequencer.setup.initialize_from_lsu_predecessor(
+    inputFile = (exportDir / s"${oldSequencer.name}-lsu-successor-topology-state").pathAsString,
+    synchronizerId = newPsid.logical,
+    synchronizerParameters = newStaticParams,
+  )
+}
+
+successorSequencer.health.wait_for_initialized()
+```
+
+Leave `ignorePsidCheck` at its default (`false`). It is meant for disaster recovery only.
+
+Delete the export directory from all hosts.
+
+#### 6.3 Connect successor mediators to successor sequencers
+
+Connect successor mediators to the successor sequencers. We assume that each mediator connects to one sequencer.
+The connections of the new mediators to the sequencers have to match the old synchronizer.
+
+For each new mediator, run the following
+```scala
+{
+  val newSequencerConnection = GrpcSequencerConnection.tryCreate(
+    connection = "<e.g. https://new-sequencer.internal:5001>", // public API of the successor sequencer
+    sequencerAlias = SequencerAlias.tryCreate("<sequencer name>"),
+    // for TLS with a non-default CA:
+    // customTrustCertificates = Some(BinaryFileUtil.tryReadByteStringFromFile("<cert pem file>")),
+  )
+  val newSequencerConnections = SequencerConnections.tryMany(
+    Seq(newSequencerConnection),
+  sequencerTrustThreshold = PositiveInt.one,
+  sequencerLivenessMargin = NonNegativeInt.zero
+  )
+}
+
+newMediator.setup.assign(newPsid, newSequencerConnections)
+
+newMediator.health.wait_for_initialized()
+```
+
+In case the reference to the sequencer is available in the mediator console, the sequencer
+connection can be simplified as follows:
+```scala
+val newSequencerConnection =
+  newSequencerReference.sequencerConnection.withAlias(SequencerAlias.tryCreate(newSequencerReference.name))
+```
+
+For more information about custom certificates, see
+[Securing synchronizer APIs](/global-synchronizer/extension-synchronizers/synchronizer-operations#secure-synchronizer-apis)
+
+### 7. Announce successor sequencers
+
+Each old sequencer announces the public endpoint of its successor. This must be run on the old sequencer itself,
+because the transaction is authorized by the namespace of that sequencer.
+Use the endpoint under which the participants will reach the successor sequencer.
+
+On each old sequencer run the following
+```scala
+{
+  oldSequencer.topology.lsu.sequencer_successors.propose_successor(
+    sequencerId = oldSequencer.id,
+    endpoints = NonEmpty(Set, new java.net.URI("<e.g. https://new_sequencer.example.com:443>")),
+    successorSynchronizerId = newPsid
+  )
+}
+```
+
+- The scheme selects TLS: `https://` for TLS, `http://` for plaintext.
+All endpoints of one sequencer must use the same scheme.
+- If the TLS certificate of the successor is not signed by a CA that the participants trust by default,
+add `customTrustCertificates = Some(BinaryFileUtil.tryReadByteStringFromFile("<cert pem file>"))`.
+For more information about custom certificates, see
+[Securing synchronizer APIs](/global-synchronizer/extension-synchronizers/synchronizer-operations#secure-synchronizer-apis)
+
+Check the result:
+
+```scala
+oldSequencer.topology.lsu.sequencer_successors.list(store = currentPsid)
+```
+
+Once a participant knows the successor of the sequencers it is connected to,
+it contacts the new synchronizer for an initial handshake and then waits for the upgrade time.
+
+### 8. Sanity check of the new synchronizer
+
+Before the upgrade time, a successor sequencer can sequence a test message to the successor mediators (
+mediator group 0 in a default setup):
+
+```scala
+newSequencer.setup.test_lsu_sequencing(0)
+```
+
+The command fails if the mediator group does not exist.
+Each successor mediator that receives the message increases its metric `daml.received-lsu-sequencing-test-messages`,
+labelled with the `sender` sequencer. Check it through the metrics endpoint of the mediator.
+
+If the check fails, the LSU can still be cancelled. See the
+[Cancellation procedure](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#cancelling-the-lsu).
+
+### 9. Check participants before the upgrade time
+
+On the participant console, run the following
+```scala
+participant.synchronizers.list_all_registered()
+```
+
+Two entries are expected. The current PSID is connected and has status `Active`. The new PSID is not connected,
+has status `LsuTarget`, and its predecessor is the current PSID with the announced upgrade time.
+
+### 10. Shortly after the upgrade time: transfer the traffic state
+
+This is the only synchronous step at upgrade time and it prevents participant nodes from connecting to the new
+synchronizer until done. Therefore it should be executed as soon as the upgrade time is reached.
+Skip this section if traffic control is disabled. To check, run on the old sequencer before or after the upgrade time:
+```scala
+{
+  oldSequencer.topology.synchronizer_parameters
+    .get_dynamic_synchronizer_parameters(currentPsid.logical)
+    .trafficControl
+}
+```
+
+`None` means that traffic control is disabled.
+
+If it is enabled, do the transfer as soon as possible after the upgrade time.
+
+On the old sequencer, `get_lsu_state` fails with `NotAtUpgradeTimeOrBeyond`
+until the sequencer has reached the upgrade time.
+```scala
+val trafficState = oldSequencer.traffic_control.get_lsu_state()
+// All old sequencers must return the same state
+
+// Write the traffic state to a file
+{
+  BinaryFileUtil.writeByteStringToFile(
+    (exportDir / "lsu-traffic-state").pathAsString,
+    trafficStates.head._2,
+  )
+}
+```
+
+Copy `lsu-traffic-state` to the export directory on the host of the console connected to new sequencers, as
+in [step 5](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#5-copy-the-export-directory-to-the-host-of-the-console-connected-to-the-successor-node).
+
+Set the LSU traffic state for the new sequencers:
+
+```scala
+val trafficState = BinaryFileUtil.tryReadByteStringFromFile((exportDir / "lsu-traffic-state").pathAsString)
+
+newSequencer.traffic_control.set_lsu_state(trafficState)
+```
+
+### 11. Verify the participants
+
+On each participant console, run
+```scala
+val currentPsid = PhysicalSynchronizerId.tryFromString("<current PSID from step 1>")
+val newPsid = PhysicalSynchronizerId.tryFromString("<new PSID from step 1>")
+
+participant.synchronizers.is_connected(newPsid) // expected: true
+participant.synchronizers.is_connected(currentPsid) // expected: false
+```
+
+It can take a moment after the upgrade time until both values are as expected. Then run on the participant console:
+```scala
+participant.synchronizers.list_all_registered()
+```
+
+Expected: the old PSID is not connected and has status `LsuSource`,
+the new PSID is connected and has status `Active`.
+
+As a functional check, have the participant ping itself (this still goes through the synchronizer):
+```scala
+participant.health.ping(participant.id)
+```
+
+### 12. Stop the old nodes and clean up
+
+- Once all participants are connected to the new synchronizer, stop the old sequencers and mediators.
+- Delete the export directory on all console hosts.
+
+## Cancelling the LSU
+<Warning>
+    Can be done before upgrade time only.
+</Warning>
+
+Every synchronizer owner revokes the announcement, with the same PSID and upgrade time as in the proposal.
+Run the following for every synchronizer owner:
+```scala
+synchronizerOwner.topology.lsu.announcement.revoke(newPsid, upgradeTime)
+```
+
+Then check on every old node that the announcement is gone,with the command from
+[step 3](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#3-wait-until-all-old-nodes-see-the-announcement).
+All lists must be empty. The topology is no longer frozen after that.
+
+Successor nodes that were already initialized
+in [step 8](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#8-initialize-the-successor-nodes).
+keep the identity and state they were given. Do not reuse them as they are for a later attempt: deploy fresh,
+uninitialized successor nodes.
+
+## How to select the upgrade time
+Main considerations for picking the upgrade time are
+- there should be enough time for all nodes to become ready, which means that steps 1 to 9 have to be completed before
+the upgrade time. Especially exporting and importing topology transactions might take a long time.
+- once the step 3 is completed, the topology is frozen which blocks any topology changes (such as onboarding a party)
+until the upgrade is finished or cancelled.
+
+Practicing the LSU procedure in a test environment should give a good estimate the time required.
+On the global synchronizer, the lead time is 24 hours.
+
+## Checklist
+- [ ] Successor nodes run with manual identity and without generated keys and topology transactions
+- [ ] Old nodes run with key download enabled
+- [ ] Node mapping and public endpoints of the successor sequencers written down
+- [ ] New PSID and upgrade time defined and
+recorded ([step 1](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#1-define-the-upgrade-parameters))
+- [ ] Announcement proposed by all synchronizer
+owners ([step 2](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#2-announce-the-lsu))
+- [ ] Announcement visible on all old sequencers and
+mediators ([step 3](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#3-wait-until-all-old-nodes-see-the-announcement))
+- [ ] Old nodes
+exported ([step 4](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#4-export-the-data-of-the-old-nodes))
+- [ ] Files copied to the new console
+host ([step 5](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#5-copy-the-export-directory-to-the-host-of-the-console-connected-to-the-successor-node))
+- [ ] Successor nodes have the ids of their
+predecessors ([step 6.1](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#6-1-import-keys-and-identity-on-all-successor-nodes))
+- [ ] Successor sequencers
+initialized ([step 6.2](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#6-2-initialize-successor-sequencers)),
+then successor
+mediators ([step 6.3](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#6-3-connect-successor-mediators-to-successor-sequencers))
+- [ ] Successor announced by every old
+sequencer ([step 7](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#7-announce-successor-sequencers))
+- [ ] Checks before upgrade time
+done ([step 8](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#8-sanity-check-of-the-new-synchronizer)
+and [step 9](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#9-check-participants-before-the-upgrade-time))
+- [ ] After the upgrade time: traffic state transferred if traffic control is
+enabled ([step 10](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#10-shortly-after-the-upgrade-time-transfer-the-traffic-state))
+- [ ] Participants connected to the new PSID
+only ([step 11](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#11-verify-the-participants))
+- [ ] Old nodes stopped,export directories
+deleted ([step 12](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#12-stop-the-old-nodes-and-clean-up))
