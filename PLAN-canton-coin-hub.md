@@ -48,7 +48,7 @@ Navigation: in `docs.json`, a nested group "Canton Coin" goes first in "Splice F
 ### 2. Burn page: move and reframe (net ~+5 lines vs. #2310)
 
 - `git mv overview/reference/burning-canton-coin.mdx global-synchronizer/splice-fundamentals/burning-canton-coin.mdx`. No redirect is needed, because the page has not been published yet.
-- Intro (review comment on line 6): open by saying that holders normally have no reason to burn CC. Burning exists for operational exceptions, for example the case announced on tokenomics-announce (message 397). The text is to be phrased from that message once it is readable.
+- Intro (review comment on line 6): open by saying that holders normally have no reason to burn CC. Burning exists for operational exceptions, for example featured apps that burned the CC rewards tied to flagged overages before they were reinstated (Tokenomics Outcomes on tokenomics-announce, Aug 26, 2026; message link to be added). This is distinct from SV votes that burn unminted rewards (splice#8654), which need no holder action.
 - Drop the "CC transfers to other fixed addresses also support ..." paragraph, because the hub lists those.
 - Memo (review comment on line 32): keep `cip-112/memo:receiver.id=cip-112/burn`, which is what Splice 0.11.0 ships and what meiersi-da/cips#17 specifies. Switching to `splice/memo:` needs a Splice change first and is a follow-up (see below).
 
@@ -69,7 +69,7 @@ Net diff against `main`: two new pages (~60 + ~85 lines) and ~8 lines in `docs.j
 
 1. Hub title and slug: "Using Canton Coin" at `splice-fundamentals/canton-coin`, or "Canton Coin Operations".
 2. Memo: document the shipped `cip-112/memo:` (recommended), or hold the PR for a `splice/memo:` switch in Splice.
-3. The tokenomics-announce message 397 is behind an unapproved host (`lists.sync.global`). Approve it, or paste the gist, so I can write the intro framing.
+3. Confirm the example for the intro and its link: the Aug 26, 2026 Tokenomics Outcomes post (featured apps burned the CC rewards tied to overages). Its message number could not be retrieved: the archive is bot-gated, and the RSS feed only covers messages 401-420.
 
 ## Follow-up issues (not in this PR)
 
