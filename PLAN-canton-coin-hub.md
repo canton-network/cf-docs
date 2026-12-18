@@ -18,29 +18,26 @@ One intro paragraph: CC is the native token of the Global Synchronizer, and wall
 
 Sections: each has one sentence of context and a bullet list of operations, one line per operation. The hub contains no procedures.
 
-Audiences of the linked pages: the linked pages serve three audiences. Each operation line names the operation, then gives its links labelled by audience, always in this order:
+Audiences of the linked pages: the linked pages serve two audiences. Each operation line names the operation, then gives its links labelled by audience, always in this order:
 
 - **Wallet users**: the Splice Portfolio guides (`sdks-tools/development-tools/splice-portfolio/*`), which walk through the UI.
-- **Wallet developers**: the Wallet SDK guides (`sdks-tools/sdks/wallet-sdk/guides/*`) and the token standard deep dive (`appdev/deep-dives/token-standard`).
-- **App developers**: the app development modules (`appdev/modules/*`).
+- **Developers** (wallet and app developers): the Wallet SDK guides (`sdks-tools/sdks/wallet-sdk/guides/*`), the token standard deep dive (`appdev/deep-dives/token-standard`) and the app development modules (`appdev/modules/*`). Each operation gets the one most specific developer page.
 
 An audience is omitted when it has no page. The intro paragraph states this convention in one sentence.
 
 Example line: `- Transfer CC in one or two steps: [in Splice Portfolio](…) · [with the Wallet SDK](…)`.
 
-> merge app and wallet developers
-
-| Section | Operation | Wallet users | Wallet developers | App developers |
-|---|---|---|---|---|
-| Hold and move CC | Check balance and transaction history | `splice-portfolio/overview` | `token-standard#reading-and-parsing-transaction-history-involving-token-standard-contracts` | |
-| | Transfer CC in one step (to a pre-approved receiver) or in two steps (an offer) | `splice-portfolio/transfers` | `wallet-sdk/guides/transfer-types` | |
-| | Accept, reject or withdraw a two-step transfer | `splice-portfolio/transfers#accept-or-reject-a-transfer-offer` | `transfer-types#accepting-or-rejecting-a-two-step-transfer` | |
-| | Enable, renew or cancel a transfer pre-approval | `splice-portfolio/pre-approvals` | `transfer-types#how-to-renew-or-cancel-a-transfer-preapproval` | `appdev/modules/m7-canton-coin-preapprovals` |
-| | Allocate CC for DvP settlement | `splice-portfolio/allocations` | `token-standard#allocation` | |
-| | Merge holdings (UTXOs) | — (wallets merge automatically) | `token-standard#holding-utxo-management` | |
-| Buy traffic | Buy traffic for any synchronizer member with a token standard transfer | `synchronizer-traffic#buying-traffic-with-a-token-standard-transfer` (one page for all audiences) | | |
-| DevNet only | Tap the faucet | `splice-portfolio/devnet-faucet` | `wallet-sdk/guides/performing-a-cc-tap` | |
-| Exceptional operations | Burn CC | `splice-fundamentals/burning-canton-coin` (moved, see 2) | | |
+| Section | Operation | Wallet users | Developers |
+|---|---|---|---|
+| Hold and move CC | Check balance and transaction history | `splice-portfolio/overview` | `token-standard#reading-and-parsing-transaction-history-involving-token-standard-contracts` |
+| | Transfer CC in one step (to a pre-approved receiver) or in two steps (an offer) | `splice-portfolio/transfers` | `wallet-sdk/guides/transfer-types` |
+| | Accept, reject or withdraw a two-step transfer | `splice-portfolio/transfers#accept-or-reject-a-transfer-offer` | `transfer-types#accepting-or-rejecting-a-two-step-transfer` |
+| | Enable, renew or cancel a transfer pre-approval | `splice-portfolio/pre-approvals` | `appdev/modules/m7-canton-coin-preapprovals` |
+| | Allocate CC for DvP settlement | `splice-portfolio/allocations` | `token-standard#allocation` |
+| | Merge holdings (UTXOs) | — (wallets merge automatically) | `token-standard#holding-utxo-management` |
+| Buy traffic | Buy traffic for any synchronizer member with a token standard transfer | `synchronizer-traffic#buying-traffic-with-a-token-standard-transfer` (one page for all audiences) | |
+| DevNet only | Tap the faucet | `splice-portfolio/devnet-faucet` | `wallet-sdk/guides/performing-a-cc-tap` |
+| Exceptional operations | Burn CC | `splice-fundamentals/burning-canton-coin` (moved, see 2) | |
 
 The "Merge holdings" row no longer links `splice-wallet-reference#utxo-management`, because that page describes the deprecated Splice wallet.
 
@@ -78,10 +75,9 @@ The changes below address all of the review comments on #2310: the review submit
 
 - Move it (draft review, `docs.json` line 139): `git mv overview/reference/burning-canton-coin.mdx global-synchronizer/splice-fundamentals/burning-canton-coin.mdx`, nested under the hub (see 1). No redirect is needed, because the page has not been published yet.
 - Intro (draft review, line 6): open by saying that holders normally have no reason to burn CC. Burning exists for operational exceptions, for example burning the CC calculated for ghost SVs removed under [CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md) ([tokenomics-announce message 328](https://lists.sync.global/g/tokenomics-announce/message/328)). This is distinct from SV votes that burn unminted rewards (splice#8654), which need no holder action.
-- Focus on the UX only (draft review, line 42): drop the whole "Integrate CC Burning" section, about 40 lines: burn account addressing, V1/V2 metadata and the transfer result. In its place, add one closing line saying that the burn account and the memo are specified in [CIP-0112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md#4321-special-account-identifiers-for-mint-and-burn). That follows "technical details belong at the bottom of the page" from the 2026-12-16 review, and the governance locks page has the same layout.
-> memo is not specified, not sure whether I'll land the PR or not
+- Focus on the UX only (draft review, line 42): drop the whole "Integrate CC Burning" section, about 40 lines: burn account addressing, V1/V2 metadata and the transfer result. In its place, add one closing line: the burn account is the special account defined in [CIP-0112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md#4321-special-account-identifiers-for-mint-and-burn). The line does not claim that CIP-0112 specifies the memo, because meiersi-da/cips#17 may not land. The memo is presented as what Splice 0.11.0 accepts, linked to the release notes. That follows "technical details belong at the bottom of the page" from the 2026-12-16 review, and the governance locks page has the same layout.
 - Drop the "CC transfers to other fixed addresses also support ..." paragraph, because the hub lists traffic purchases, and governance locks appear in its SV see-also line. That is how the burn page relates to the other memo-based CC operations, which the 2026-12-16 review summary asked about.
-- Memo: keep `cip-112/memo:receiver.id=cip-112/burn`, which is what Splice 0.11.0 ships and what meiersi-da/cips#17 specifies. You removed the draft comment that questioned it.
+- Memo: keep `cip-112/memo:receiver.id=cip-112/burn`, which is what Splice 0.11.0 ships. You removed the draft comment that questioned it.
 - Comments already addressed in Srikanth's commits:
   - "make this specific to CC" and "not a token standard functionality": there is now a CC page, and no token standard section.
   - "link to release notes": done.
