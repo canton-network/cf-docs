@@ -12,7 +12,9 @@ The PR builds on Srikanth's commits in #2310 (branch `srikanth/document-cc-burn/
 
 ### 1. New hub page `global-synchronizer/splice-fundamentals/canton-coin.mdx` (~60 lines)
 
-Title "Using Canton Coin", description "What Canton Coin holders, validators and app providers can do with CC, and where each operation is documented".
+Title "Using Canton Coin", description "What Canton Coin holders can do with CC , and where each operation is documented".
+
+> refocus on just that framing, and add links for validator operators, app providers, SVs via "see also"
 
 One intro paragraph: CC is the native token of the Global Synchronizer. Wallets use it through the [token standard](/overview/reference/cip-0056). The page lists the operations, most frequent first, and links to the page that documents each. For background on CC, link to [Canton Coin and the Global Synchronizer](/overview/understand/canton-coin) and [Tokenomics](/overview/reference/tokenomics-of-gsync).
 
@@ -70,7 +72,9 @@ Net diff against `main`: two new pages (~60 + ~85 lines) and ~8 lines in `docs.j
 ## Open decisions
 
 1. Hub title and slug: "Using Canton Coin" at `splice-fundamentals/canton-coin`, or "Canton Coin Operations".
+> using
 2. Memo: document the shipped `cip-112/memo:` (recommended), or hold the PR for a `splice/memo:` switch in Splice.
+> keep
 3. Resolved: the intro example is the CIP-0111 ghost SV burn announced in tokenomics-announce message 328.
 
 ## Follow-up issues (not in this PR)
@@ -81,7 +85,6 @@ Net diff against `main`: two new pages (~60 + ~85 lines) and ~8 lines in `docs.j
   - Managing a featured app right (update, withdraw, cancel) is not documented.
 - Consolidate overlap between the hub, `overview/understand/canton-coin`, `appdev/modules/m4-canton-coin` and `overview/reference/splice-wallet-reference`, much of which describes the deprecated Splice wallet UI.
 - Make the special transfers (traffic purchase, governance locks, burn) a consistent family: one shared explanation of fixed receiver parties and memo prefixes.
-- Optionally switch the burn memo to the `splice/memo:` prefix: Splice change, update to CIP-0112 (meiersi-da/cips#17), then the docs.
 - Deliberately out of scope for the hub:
   - Splice wallet UI flows (transfer offers, payment requests, subscriptions) and raw lock and unlock.
   - Pre-signed transfer commands, fee quotes, ANS, the conversion-rate feed, validator licences, and SV and DSO internals.
