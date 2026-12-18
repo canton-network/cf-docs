@@ -200,6 +200,52 @@ application-specific error recovery.
 For full details, see
 `the proto documentation for the service <com.daml.ledger.api.v2.CommandCompletionService>`.
 
+#### Completions of automatic reassignments
+
+If a command uses contracts from different synchronizers, the
+participant may first reassign them automatically (see
+[Automatic vs. explicit reassignment](/overview/reference/reassignment-protocol#automatic-vs-explicit-reassignment)).
+The submitting participant then emits several completions for one
+command: one for each unassignment, one for each assignment, and one for
+the transaction. Each successful one has its own update ID.
+
+Contracts with the same submitter, source synchronizer and stakeholders
+are reassigned together, so one unassignment and one assignment can
+cover several contracts.
+
+These completions have the same command ID, corresponding to the command
+ID of the submitted command, but different submission IDs:
+
+| Completion | Submission ID |
+| --- | --- |
+| Transaction | `<submissionId>` (the submission ID of the command) |
+| Unassignment | `<submissionId>-u<suffix>` |
+| Assignment | `<submissionId>-a<suffix>` |
+
+The suffix is random and opaque. The unassignment and the assignment of
+the same contracts share the same suffix.
+
+Because of the suffix, the submission ID of such a command can have at
+most 221 characters. Longer ones are rejected with
+[`INVALID_SUBMISSION_ID`](/global-synchronizer/reference/error-codes#error-code-invalid_submission_id).
+
+The participant submits the unassignment, then the assignment, then the
+transaction. The transaction and the assignments go through the same
+synchronizer, so their completions are emitted in this order. The
+unassignments go through the source synchronizers, so their completions
+can be emitted at any time, even after the completion of the
+transaction.
+
+As a consequence, the command ID alone does not identify the completion
+of the transaction. To find it, set a submission ID on the command, and
+match on both the command ID and the submission ID. The completion of a
+reassignment does not mean that the transaction has completed.
+
+`SubmitAndWait` and `SubmitAndWaitForTransaction` wait for the
+completion of the transaction, not of the reassignments. If an automatic
+reassignment fails, the transaction is not submitted and the call returns
+an error.
+
 ### Command Service
 
 Use the **Command Service** when you want to submit a command and wait

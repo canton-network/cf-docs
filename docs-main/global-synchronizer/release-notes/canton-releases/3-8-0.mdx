@@ -129,6 +129,113 @@ The onboarding restriction of a synchronizer applies only to onboarding new part
 
 See the corresponding [breaking change](#offboarding-participants-on-protocol-version-38).
 
+### Multi-synchronizer support in Participant Query Store (PQS)
+
+#### Introduction
+
+A Canton participant can be connected to more than one synchronizer, and a contract can be reassigned between them.
+This release introduces multi-synchronizer support, enabling PQS to ingest contract reassignments and track
+`synchronizer_id` and `record_time` across transactions, contracts, and exercises. Operators of multi-synchronizer
+participants can adopt this PQS release with near-instantaneous schema migrations.
+
+Contract lifecycles are now modeled around activations (`create` or `assign`) and deactivations (`archive` or
+`unassign`). SQL API consumers should update their queries to replace the `creates()` and `archives()` functions with
+`activations()` and `deactivations()`, and the `created_*` and `archived_*` columns with `activated_*` and
+`deactivated_*`.
+
+#### Ingestion of reassignment events and reassigned contracts
+
+The PQS pipeline now subscribes to reassignments in addition to transactions. PQS models both reassignments and
+transactions as `transaction` records. It models each contract assignment as a separate `contract` record.
+`activation_type` and `deactivation_type` columns distinguish `create` from `assign` and `archive` from `unassign`,
+respectively. PQS tracks `synchronizer_id` and `record_time` across transactions, reassignments, contracts and exercises.
+
+#### SQL API
+
+`creates()` and `archives()` are deprecated in favor of `activations()` and `deactivations()`:
+- `activations(name, [from_offset], [to_offset])` returns all the create or assign events that occurred between the
+oldest and latest offset.
+- `deactivations(name, [from_offset], [to_offset])` returns all the archive or unassign events that occurred between
+the oldest and latest offset.
+
+The new `contracts(name, ["offset"])` function returns every contract known at `offset` that has not been pruned. It
+returns a single row per `(contract_id, template_fqn)`, keeping the assignation with the highest
+`activated_at_record_time`.
+
+`active()` and `lookup_contract()` also return a single row per `(contract_id, template_fqn)`, keeping the assignation
+with the highest `activated_at_record_time`. **Performance impact**: Expect a slowdown ranging from 0% to 70%,
+depending on your usage pattern.
+
+The `contract` type, describing the output of `active()`, `contracts()` and `lookup_contracts()` is modified with new
+columns:
+```sql
+activate_event_pk bigint,
+activate_event_id event_id,
+activated_at_ix bigint,
+activated_at_offset bigint,
+activated_at_record_time timestamp with time zone,
+activation_type activation_type,
+deactivate_event_pk bigint,
+deactivate_event_id event_id,
+deactivated_at_ix bigint,
+deactivated_at_offset bigint,
+deactivated_at_record_time timestamp with time zone,
+deactivation_type deactivation_type,
+synchronizer_id text,
+tpe_pk bigint;
+```
+
+- **Breaking**: Legacy columns like `create_event_*`/`created_at_*` and `archive_event_*`/`archived_at_*` are
+generated from their respective `activate` or `deactivate` counterparts. The PostgreSQL planner cannot use indexes on
+these derived fields. Join or filter on the underlying `activate_event_*`, `activated_at_*`, `deactivate_event_*`,
+`deactivated_at_*` columns instead.
+- `activation_type` is either `'create'` or `'assign'`.
+- `deactivation_type` is `'archive'`, `'unassign'`, or `NULL`. It is `NULL` for contracts archived by PQS 3.7 or older.
+- `activated_at_record_time` and `deactivated_at_record_time` hold the `record_time` of the update that activated and
+deactivated the contract. They are `NULL` for rows written by PQS 3.7 or older.
+- `synchronizer_id` is `NULL` for rows written by PQS 3.7 or older.
+
+The `exercise` type, describing the output of `exercise()` and `lookup_exercise()`, is modified with new columns:
+```sql
+exercised_at_record_time timestamp with time zone,
+synchronizer_id text;
+```
+`exercised_at_record_time` and `synchronizer_id` are `NULL` for rows written by PQS 3.7 or older.
+
+The `transaction` view is modified with new columns:
+```sql
+record_time timestamp with time zone,
+synchronizer_id text;
+```
+`record_time` and `synchronizer_id` are `NULL` for rows written by PQS 3.7 or older.
+
+`summary_updates` returns additional `assigns bigint` and `unassigns bigint` columns: the number of assign and unassign
+events in the `[from_offset, to_offset]` range.
+
+The new `summary_reassignments` SQL function returns the number of assign and unassign events per template/interface
+view and per source and target synchronizers.
+
+#### Pruning, Reset to offset and Redaction
+
+`prune_archived_to_offset` and `prune_archived_to_offset_dry_run` return an additional `deleted_reassignments integer`
+column. The `prune` command prints it as `Deleted reassignments`.
+
+`redact_contract` redacts a contract only if all its assignation rows are deactivated (archived or unassigned). Rows
+inserted after a redaction, such as a late reassignment or creation, keep their payload. Call `redact_contract` again
+after they are deactivated.
+
+#### Observability
+
+The `export` span of every transaction and reassignment has a new `daml.record_time` attribute.
+
+The `pipeline_events_total` metric counts each ledger event once, even if the event contains some interface views. It
+used to count `create` and `archive` once for the template and once for each of its interfaces. The new
+`pipeline_contracts_per_template_total` metric counts each `create`, `archive`, `assign` and `unassign` once for the
+template and once for each of its interfaces.
+
+`pipeline_events_total` and `pipeline_contracts_per_template_total` both have a new `synchronizer_id` label. The PQS
+Grafana dashboard has w `synchronizer` variable and new `Reassignments` and `Synchronizers` rows.
+
 ### For application developers
 
 #### JWT tokens scoped to API areas
@@ -587,6 +694,10 @@ lifecycle of a contract.
 ### CantonBFT
 - Demoted some logs from `INFO` to `DEBUG` level to reduce costs
 
+### Participant Query Store
+
+- At startup, the PQS pipeline runs `ANALYZE` on `__contracts` and `__tmp_deactivated_contracts` to populate planner statistics and speed up ingestion.
+
 ## Security Fixes
 
 - The JSON Ledger API redacts error details in the same way as the gRPC Ledger API.
@@ -655,6 +766,10 @@ lifecycle of a contract.
   participant from a backup taken before it connected to the successor, then upgrade it as above.
 - When enriching contract keys, a participant uses the target package with protocol version 38. With protocol
   version 37, it uses the creating package and abstains if that package is not available locally.
+- `effective_at` is stored in the PQS database with the microsecond precision provided by the ledger. It was previously
+truncated to milliseconds. Rows written before this release retain the truncated value.
+- PQS now invalidates the database connection and fails the pipeline when a PostgreSQL commit error occurs, allowing
+ingestion to be retried.
 
 ## Compatibility
 

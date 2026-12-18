@@ -6,10 +6,6 @@ description: "Deploying a Super Validator node on Kubernetes using Helm charts"
 
 import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmBash1033 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-bash-1033.mdx";
 
-import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmParsedLiteral468 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-parsed-literal-468.mdx";
-
-import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmYaml456 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-yaml-456.mdx";
-
 import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmBash55 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-bash-55.mdx";
 import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmText74 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-text-74.mdx";
 
@@ -25,8 +21,6 @@ import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmBash861 from "/snip
 import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmBash93 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-bash-93.mdx";
 
 import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmNone1135 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-none-1135.mdx";
-import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmYaml440 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-yaml-440.mdx";
-import ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmYaml448 from "/snippets/internal/splice/main/splice-rst-code-docs-src-sv-operator-sv-helm-yaml-448.mdx";
 
 {/* COPIED_START source="splice:docs/src/sv_operator/sv_helm.rst" hash="37dc325e" */}
 
@@ -36,7 +30,7 @@ This section describes deploying a Super Validator (SV) node in kubernetes using
 
 <Tabs>
 
-<Tab title="DevNet (0.10.6)">
+<Tab title="DevNet (0.11.0)">
 
 1)  A running Kubernetes cluster in which you have administrator access to create and manage namespaces.
 
@@ -47,10 +41,10 @@ This section describes deploying a Super Validator (SV) node in kubernetes using
 
 3)  Your cluster needs a static egress IP. After acquiring that, propose to the other SVs to add it to the IP allowlist.
 
-4)  Please download the release artifacts containing the sample Helm value files, from here: <a href="https://github.com/digital-asset/decentralized-canton-sync/releases/download/v0.10.6/0.10.6_splice-node.tar.gz">Download Bundle (DevNet 0.10.6)</a>, and extract the bundle:
+4)  Please download the release artifacts containing the sample Helm value files, from here: <a href="https://github.com/digital-asset/decentralized-canton-sync/releases/download/v0.11.0/0.11.0_splice-node.tar.gz">Download Bundle (DevNet 0.11.0)</a>, and extract the bundle:
 
 ```bash
-tar xzvf 0.10.6_splice-node.tar.gz
+tar xzvf 0.11.0_splice-node.tar.gz
 ```
 
 5)  Please inquire the migration id and serial id of the global synchronizer on your target network. The migration ID is frozen at the value after the last major upgrade and is only used for `migration.id` in the helm chart values. The serial ID is 0 for the initial synchronizer deployment and is incremented by 1 for each [logical synchronizer upgrade](/global-synchronizer/production-operations/logical-synchronizer-upgrade). The serial ID is used for helm release names, DNS entries, database names, and deployment naming.
@@ -126,7 +120,7 @@ you can only rely on your own backups.
 
 </Tab>
 
-<Tab title="MainNet (0.10.5)">
+<Tab title="MainNet (0.10.6)">
 
 1)  A running Kubernetes cluster in which you have administrator access to create and manage namespaces.
 
@@ -137,10 +131,10 @@ you can only rely on your own backups.
 
 3)  Your cluster needs a static egress IP. After acquiring that, propose to the other SVs to add it to the IP allowlist.
 
-4)  Please download the release artifacts containing the sample Helm value files, from here: <a href="https://github.com/digital-asset/decentralized-canton-sync/releases/download/v0.10.5/0.10.5_splice-node.tar.gz">Download Bundle (MainNet 0.10.5)</a>, and extract the bundle:
+4)  Please download the release artifacts containing the sample Helm value files, from here: <a href="https://github.com/digital-asset/decentralized-canton-sync/releases/download/v0.10.6/0.10.6_splice-node.tar.gz">Download Bundle (MainNet 0.10.6)</a>, and extract the bundle:
 
 ```bash
-tar xzvf 0.10.5_splice-node.tar.gz
+tar xzvf 0.10.6_splice-node.tar.gz
 ```
 
 5)  Please inquire the migration id and serial id of the global synchronizer on your target network. The migration ID is frozen at the value after the last major upgrade and is only used for `migration.id` in the helm chart values. The serial ID is 0 for the initial synchronizer deployment and is incremented by 1 for each [logical synchronizer upgrade](/global-synchronizer/production-operations/logical-synchronizer-upgrade). The serial ID is used for helm release names, DNS entries, database names, and deployment naming.
@@ -364,32 +358,6 @@ kubectl create --namespace sv secret generic splice-app-validator-participant-ad
     "--from-literal=audience=${OIDC_AUTHORITY_PARTICIPANT_ADMIN_API_AUDIENCE}"
 ```
 
-## Configuring BFT Sequencer Connections
-
-By default, SV participants use BFT sequencer connections to interact with the Global Synchronizer, i.e., they maintain connections to a random subset of all sequencers (most of which typically operated by other SVs) and perform reads and writes in the same `BFT` manner used by regular validators. In principle, this mode of operation is more robust than using a single connection to the sequencer operated by the SV itself. However, bugs in the BFT sequencer connection logic or severe instability of other SVs's sequencers can make it prudent to temporarily switch back to using a single sequencer connection.
-
-To do so, SV operators must perform the following steps.
-
-Step 1. In `sv-validator-values.yaml`, add the following `synchronizer` config.
-
-<ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmYaml440 />
-
-Step 2. In `validator-values.yaml`, add the following or an equivalent [config override](/global-synchronizer/deployment/configuration):
-
-<ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmYaml448 />
-
-Step 3. In `sv-values.yaml`, add the following or an equivalent config override:
-
-<ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmYaml456 />
-
-The default behavior is restored by undoing above changes.
-
-To confirm the current configuration of your SV participant, open a [Canton console](/global-synchronizer/canton-console/essential-commands) to it and execute `participant.synchronizers.config("global")`. In case BFT sequencer connections are disabled, this should return a single sequencer connection in an output similar to the following:
-
-<ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmParsedLiteral468 />
-
-Alternatively, you can also search your participant logs for a `DEBUG`-level entry such as `Connecting to synchronizer with config: SynchronizerConnectionConfig(...)`, which contains the same information.
-
 ## Installing Postgres instances
 
 The SV node requires 4 Postgres instances: one for the sequencer, one for the mediator, one for the participant, and one for the CN apps. While they can all use the same instance, we recommend splitting them up into 4 separate instances for better operational flexibility, and also for better control over backup processes.
@@ -406,7 +374,7 @@ All apps support reading the Postgres password from a Kubernetes secret. Current
 
 <Tabs>
 
-<Tab title="DevNet (0.10.6)">
+<Tab title="DevNet (0.11.0)">
 
 If you wish to run the Postgres instances as pods in your cluster, you can use the `splice-postgres` Helm chart to install them:
 
@@ -432,7 +400,7 @@ helm install apps-pg oci://ghcr.io/digital-asset/decentralized-canton-sync/helm/
 
 </Tab>
 
-<Tab title="MainNet (0.10.5)">
+<Tab title="MainNet (0.10.6)">
 
 If you wish to run the Postgres instances as pods in your cluster, you can use the `splice-postgres` Helm chart to install them:
 
@@ -475,12 +443,12 @@ To remove it, set `enableReloader: false` in your Helm values file.
 
 <Tabs>
 
-<Tab title="DevNet (0.10.6)">
+<Tab title="DevNet (0.11.0)">
 
 To install the Helm charts needed to start an SV node connected to the cluster, you will need to meet a few preconditions. The first is that there needs to be an environment variable defined to refer to the version of the Helm charts necessary to connect to this environment:
 
 ```bash
-export CHART_VERSION=0.10.6
+export CHART_VERSION=0.11.0
 ```
 
 <div id="helm-configure-global-domain">
@@ -727,12 +695,12 @@ These environment variables will be used below.
 
 </Tab>
 
-<Tab title="MainNet (0.10.5)">
+<Tab title="MainNet (0.10.6)">
 
 To install the Helm charts needed to start an SV node connected to the cluster, you will need to meet a few preconditions. The first is that there needs to be an environment variable defined to refer to the version of the Helm charts necessary to connect to this environment:
 
 ```bash
-export CHART_VERSION=0.10.5
+export CHART_VERSION=0.10.6
 ```
 
 <div id="helm-configure-global-domain">
@@ -859,7 +827,7 @@ These environment variables will be used below.
 
 <Tabs>
 
-<Tab title="DevNet (0.10.6)">
+<Tab title="DevNet (0.11.0)">
 
 With these files in place, you can execute the following helm commands in sequence. It's generally a good idea to wait until each deployment reaches a stable state prior to moving on to the next step.
 
@@ -965,7 +933,7 @@ Note also that `Pod` restarts may happen during bringup, particularly if all hel
 
 </Tab>
 
-<Tab title="MainNet (0.10.5)">
+<Tab title="MainNet (0.10.6)">
 
 With these files in place, you can execute the following helm commands in sequence. It's generally a good idea to wait until each deployment reaches a stable state prior to moving on to the next step.
 
@@ -1192,7 +1160,7 @@ In order to install the reference charts, the following must be satisfied in you
 
 <Tabs>
 
-<Tab title="DevNet (0.10.6)">
+<Tab title="DevNet (0.11.0)">
 
 Create a `cluster-ingress` namespace:
 
@@ -1370,7 +1338,7 @@ helm install cluster-ingress-sv oci://ghcr.io/digital-asset/decentralized-canton
 
 </Tab>
 
-<Tab title="MainNet (0.10.5)">
+<Tab title="MainNet (0.10.6)">
 
 Create a `cluster-ingress` namespace:
 

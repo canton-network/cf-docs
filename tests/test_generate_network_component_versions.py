@@ -145,16 +145,21 @@ def test_choose_observed_release_accepts_active_synchronizer_payload() -> None:
 
     assert module.choose_observed_release(
         {
-            "sv": {"migration_id": 4, "version": "0.6.5"},
+            "sv": {"migration_id": 4, "serial_id": 7, "version": "0.6.5"},
             "synchronizer": {
                 "active": {
                     "migration_id": 4,
+                    "serial_id": 7,
                     "version": "0.6.5",
                 }
             },
         },
         "https://example.com/info",
-    ) == "0.6.5"
+    ) == {
+        "version": "0.6.5",
+        "serialId": "7",
+        "migrationId": "4",
+    }
 
 
 def test_choose_observed_release_accepts_current_synchronizer_payload() -> None:
@@ -175,7 +180,11 @@ def test_choose_observed_release_accepts_current_synchronizer_payload() -> None:
             },
         },
         "https://example.com/info",
-    ) == "0.6.7"
+    ) == {
+        "version": "0.6.7",
+        "serialId": "2",
+        "migrationId": "1",
+    }
 
 
 def test_choose_observed_release_rejects_version_mismatch() -> None:
@@ -184,15 +193,132 @@ def test_choose_observed_release_rejects_version_mismatch() -> None:
     with pytest.raises(RuntimeError, match="Version mismatch"):
         module.choose_observed_release(
             {
-                "sv": {"migration_id": 1, "version": "0.7.0"},
+                "sv": {"migration_id": 1, "serial_id": 3, "version": "0.7.0"},
                 "synchronizer": {
                     "current": {
+                        "serial_id": 2,
                         "version": "0.6.14",
                     }
                 },
             },
             "https://example.com/info",
         )
+
+
+def test_extract_synchronizer_id_prefers_active_synchronizer_id() -> None:
+    module = load_script_module()
+    dso_payload = {
+        "amulet_rules": {"domain_id": "global-domain::fallback"},
+        "dso_rules": {
+            "contract": {
+                "payload": {
+                    "config": {
+                        "decentralizedSynchronizer": {
+                            "activeSynchronizerId": "global-domain::active",
+                            "lastSynchronizerId": "global-domain::last",
+                        }
+                    }
+                }
+            }
+        },
+    }
+    assert module.extract_synchronizer_id(dso_payload) == "global-domain::active"
+
+
+def test_resolve_protocol_version_from_completed_scheduled_lsu() -> None:
+    module = load_script_module()
+    from datetime import datetime, timezone
+
+    dso_payload = {
+        "dso_rules": {
+            "contract": {
+                "payload": {
+                    "config": {
+                        "nextScheduledLogicalSynchronizerUpgrade": {
+                            "upgradeTime": "2026-11-07T14:00:00Z",
+                            "newPhysicalSynchronizerSerial": "7",
+                            "newPhysicalSynchronizerProtocolVersion": "36",
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert (
+        module.resolve_protocol_version(
+            dso_payload,
+            "7",
+            [],
+            "MainNet",
+            now=datetime(2026, 12, 10, tzinfo=timezone.utc),
+        )
+        == "36"
+    )
+
+
+def test_resolve_protocol_version_falls_back_to_past_schedule_description() -> None:
+    module = load_script_module()
+    from datetime import datetime, timezone
+
+    events = [
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "MainNet",
+            "title": "MainNet: Logical Synchronizer Upgrade (0.10.5 Required)",
+            "start": "2026-12-01",
+            "description": "Adopts protocol version 37",
+        }
+    ]
+    assert (
+        module.resolve_protocol_version(
+            {"dso_rules": {"contract": {"payload": {"config": {}}}}},
+            "8",
+            events,
+            "MainNet",
+            now=datetime(2026, 12, 10, tzinfo=timezone.utc),
+        )
+        == "37"
+    )
+
+
+def test_select_lsu_dates_excludes_topology_freeze_and_splits_past_future() -> None:
+    module = load_script_module()
+    from datetime import date
+
+    events = [
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "DevNet",
+            "title": "DevNet: Topology Freeze (0.10.6 Required)",
+            "start": "2026-12-12 09:00",
+        },
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "DevNet",
+            "title": "DevNet: Logical Synchronizer Upgrade (0.10.5 Required)",
+            "start": "2026-11-18",
+            "description": "Past upgrade",
+            "status": "Confirmed",
+        },
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "DevNet",
+            "title": "DevNet: Logical Synchronizer Upgrade (0.10.6 Required)",
+            "start": "2026-12-14 09:00",
+            "description": "Enables ML-DSA-65",
+            "status": "Confirmed",
+        },
+        {
+            "type": "Protocol Upgrades (LSU)",
+            "network": "MainNet",
+            "title": "MainNet: Logical Synchronizer Upgrade (0.10.5 Required)",
+            "start": "2026-12-12",
+        },
+    ]
+    result = module.select_lsu_dates(events, "DevNet", today=date(2026, 12, 10))
+    assert result["latest"]["date"] == "2026-11-18"
+    assert result["next"]["date"] == "2026-12-14"
+    assert result["next"]["description"] == "Enables ML-DSA-65"
 
 
 def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
@@ -211,6 +337,18 @@ def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
                 "name": "DevNet",
                 "endpoint": "scan.dev.example",
                 "substitutions": {"version": "0.6.14"},
+                "advanced": {
+                    "releaseUrl": "https://example.com/0.6.14",
+                    "serialId": "8",
+                    "migrationId": "1",
+                    "synchronizerId": "global-domain::dev",
+                    "protocolVersion": "36",
+                    "lsu": {
+                        "latest": {"date": "2026-11-18", "title": "Past LSU"},
+                        "next": {"date": "2026-12-14", "title": "Next LSU"},
+                    },
+                    "calendarUrl": "https://sv-cal.canton.foundation/",
+                },
             }
         },
         "repositories": {
@@ -238,6 +376,9 @@ def test_network_snapshot_from_existing_rebuilds_required_fields() -> None:
     assert snapshot["cantonReleaseLineBranch"] == "release-line-0.6.14"
     assert snapshot["preservedFromPrevious"] is True
     assert snapshot["sources"]["preservedFromPrevious"] is True
+    assert snapshot["advanced"]["serialId"] == "8"
+    assert snapshot["advanced"]["synchronizerId"] == "global-domain::dev"
+    assert snapshot["advanced"]["lsu"]["next"]["date"] == "2026-12-14"
 
 
 def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> None:
@@ -249,16 +390,25 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
                 "name": "MainNet",
                 "endpoint": "scan.main.example",
                 "substitutions": {"version": "0.6.12"},
+                "advanced": {"serialId": "7", "migrationId": "4"},
             },
             "testnet": {
                 "name": "TestNet",
                 "endpoint": "scan.test.example",
                 "substitutions": {"version": "0.6.13"},
+                "advanced": {"serialId": "5", "migrationId": "1"},
             },
             "devnet": {
                 "name": "DevNet",
                 "endpoint": "scan.dev.example",
                 "substitutions": {"version": "0.6.14"},
+                "advanced": {
+                    "serialId": "8",
+                    "migrationId": "1",
+                    "synchronizerId": "global-domain::dev",
+                    "protocolVersion": "36",
+                    "lsu": {"latest": None, "next": None},
+                },
             },
         },
         "repositories": {
@@ -289,7 +439,7 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
         },
     }
 
-    def fake_collect_network_snapshot(network_key: str, timeout: float) -> dict:
+    def fake_collect_network_snapshot(network_key: str, timeout: float, **kwargs) -> dict:
         if network_key == "devnet":
             raise RuntimeError("Version mismatch in https://docs.dev.example/info")
         return {
@@ -298,12 +448,14 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
             "spliceVersion": existing_config["versions"][network_key]["substitutions"]["version"],
             "cantonVersion": "3.5.1",
             "cantonReleaseLineBranch": "release-line-x",
+            "advanced": existing_config["versions"][network_key]["advanced"],
             "sources": {
                 "infoUrl": f"https://docs.{network_key}.example/info",
                 "cantonSourcesUrl": "",
             },
         }
 
+    monkeypatch.setattr(module, "fetch_schedule_events", lambda timeout: [])
     monkeypatch.setattr(module, "collect_network_snapshot", fake_collect_network_snapshot)
     monkeypatch.setattr(
         module,
@@ -332,15 +484,17 @@ def test_collect_snapshot_preserves_previous_network_on_failure(monkeypatch) -> 
     assert snapshot["networks"]["testnet"]["spliceVersion"] == "0.6.13"
     assert snapshot["networks"]["devnet"]["spliceVersion"] == "0.6.14"
     assert snapshot["networks"]["devnet"]["preservedFromPrevious"] is True
+    assert snapshot["networks"]["devnet"]["advanced"]["synchronizerId"] == "global-domain::dev"
     assert "Version mismatch" in snapshot["networks"]["devnet"]["sources"]["preserveReason"]
 
 
 def test_collect_snapshot_raises_when_failed_network_has_no_previous(monkeypatch) -> None:
     module = load_script_module()
 
-    def fake_collect_network_snapshot(network_key: str, timeout: float) -> dict:
+    def fake_collect_network_snapshot(network_key: str, timeout: float, **kwargs) -> dict:
         raise RuntimeError(f"{network_key} boom")
 
+    monkeypatch.setattr(module, "fetch_schedule_events", lambda timeout: [])
     monkeypatch.setattr(module, "collect_network_snapshot", fake_collect_network_snapshot)
     monkeypatch.setattr(
         module,

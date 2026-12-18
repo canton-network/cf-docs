@@ -138,11 +138,15 @@ To interpret the above notation:
 - `exp` is an optional field which specifies the JWT expiration date (in seconds since EPOCH)
 - `scope` is a space-separated list of [OAuth 2.0 scopes](https://datatracker.ietf.org/doc/html/rfc6749#section-3.3) that must contain the `"daml_ledger_api"` scope
 
-### Party JWTs
+### Party JWTs (self-signed JWTs)
 
-Canton 3.6 and later can also accept self-issued JWTs.
-This allows users to authenticate to the Ledger API using a JWT signed by the private key of the user's primary (external) party.
-To enable this, first update the participant configuration and add a `type = party-jwt` authentication entry:
+From Canton 3.6+, users can also authenticate to the Ledger API using self-issued JWTs -- JWTs signed by the private key of the user's primary (external) party.
+
+To enable this, you will need to ensure :
+
+#### Participant Config
+
+First, update the participant configuration and add a `type = party-jwt` authentication entry:
 
 ```hocon
 participants {
@@ -159,12 +163,58 @@ participants {
 }
 ```
 
-The users for which the Party JWTs are issued should not be associated with any IDP, in other words, `identityProviderId` must not be set.
-In addition to that, the user attribute `primaryPartyAuthentication` must be set to `true`.
+If you are using the Splice chart, you can add this additional authentication type with
+```yaml
+- name: ADDITIONAL_CONFIG_SELF_SIGNED_PARTY_TOKEN
+  value: canton.participants.participant.ledger-api.auth-services += { type = party-jwt }
+```
+
+#### Setup primaryPartyAuthentication User
+
+Using a self-signed party JWT requires a user be setup on the participant node with the following attributes:
+
+- `primaryPartyAuthentication` must be set to `true`
+- `identityProviderId` must not be set - user should not be associated with any IDP
+- `primaryParty` must be set to the party that is used to sign the JWT
+- `userId` must be provided in the `daml.com/usr` field in the JWT
+- The user should be granted readAs rights to the party
+- (OPTIONAL) The user should be granted executeAs to the party if you plan to submit transactions
+
+##### Example canton console user onboarding script
+
+```scala
+participant.ledger_api.users.create(
+    userId = "my-self-signed-party-user",
+    primaryParty = Some(selfSignedParty),
+    readAs = Set(selfSignedParty),
+    executeAs = Set(selfSignedParty),
+    primaryPartyAuthentication = true
+    )
+```
+
+### Mint JWT
 
 The external private key can then be used to mint a JWT of the shape:
 
+Note that this access token can be used to perform any action that the user has the rights for,
+so it is not limited to the signing party.
+
+<Tabs>
+    <Tab title="Supported Algorithms (3.6.x-3.7.6)">
+        EdDSA, ES256, ES384
+    </Tab>
+    <Tab title="Supported Algorithms (3.7.7+)">
+        EdDSA, ES256, ES384, ES256K, ML-DSA-65
+    </Tab>
+</Tabs>
+
+The ES256K example below requires Canton 3.7.7 or later.
+
 ```json
+{
+  "alg": "ES256K",
+  "typ": "JWT"
+}
 {
   "aud": "someParticipantId",
   "exp": 1300819380,
@@ -177,8 +227,8 @@ The external private key can then be used to mint a JWT of the shape:
 }
 ```
 
-Note that this access token can be used to perform any action that the user has the rights for,
-so it is not limited to the signing party.
+For reference, you can correlate to the [supported-cryptographic-schemes-and-formats](/global-synchronizer/reference/crypto-schemes#supported-cryptographic-schemes-and-formats) for signing keys.
+
 
 ### Requirements for User IDs
 

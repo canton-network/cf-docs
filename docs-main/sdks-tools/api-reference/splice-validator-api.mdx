@@ -123,15 +123,17 @@ These endpoints are used to implement external signing of `Canton Coin` transact
 
 External signing is a Canton feature allows setting up a party such that transaction submissions must be signed by keys held outside of the participant. For more information on external signing in general, see the [example](https://github.com/digital-asset/canton/tree/release-line-3.2/community/app/src/pack/examples/08-interactive-submission/v1), [service protobuf definition](https://github.com/digital-asset/canton/blob/release-line-3.2/community/ledger-api/src/main/protobuf/com/daml/ledger/api/v2/interactive/interactive_submission_service.proto), and [readme](https://github.com/digital-asset/canton/blob/release-line-3.2/community/ledger-api/src/main/protobuf/com/daml/ledger/api/v2/interactive/README.md) in Canton.
 
-For the common case of wanting to set up an external party in a topology where the executing, preparing and confirming participant are the same node and that party should hold and transfer Canton Coin, the validator provides high-level APIs.
+For the common case of wanting to set up an external party in a topology where the executing, preparing and confirming participant are the same node and that party should hold and transfer Canton Coin, the validator provides an API to set up a transfer preapproval for the party.
 
-{/* DIVERGES FROM SOURCE: step 4 pointed at /v0/admin/external-party/transfer-preapproval/*, whose only endpoints (prepare-send, submit-send) were removed in Splice 0.8.0; see github.com/canton-network/cf-docs/pull/2007 */}
-
-> 1.  Use `/v0/admin/external-party/topology/*` to set up an external party
-> 2.  Use `/v0/admin/external-party/setup-proposal` to start setting up a `Splice.Wallet.TransferPreapproval` daml contract for the external party, which allows the party to send and receive Canton Coin without having to approve individual transfer offers.
-> 3.  Use `/v0/admin/external-party/setup-proposal/*` to finish setting up the transfer preapproval.
+> 1.  Allocate the external party through the Ledger API, as described in [Onboard External Party](/appdev/deep-dives/external-signing-onboarding).
+> 2.  Use `POST /v0/admin/external-party/setup-proposal` to create an `ExternalPartySetupProposal` for the external party. The validator operator pays the fee for the transfer preapproval.
+> 3.  The external party accepts the proposal: it prepares, signs and executes the `ExternalPartySetupProposal_Accept` choice through the Ledger API's [interactive submission service](/appdev/deep-dives/external-signing-transactions-part-1). This creates a `Splice.AmuletRules.TransferPreapproval` contract for the external party, which allows the party to receive Canton Coin without having to approve individual transfer offers.
 > 4.  Use `/v0/scan-proxy/registry/transfer-instruction/v2/transfer-factory` to get the transfer factory, then exercise its `TransferFactory_Transfer` choice to send Canton Coin to other parties (see [Token Standard APIs](/appdev/deep-dives/token-standard#executing-a-factory-choice)).
-> 5.  Use `/v0/admin/external-party/balance` to check the balance of the external party.
+> 5.  Read the external party's token standard holdings through the Ledger API to check its balance.
+
+<Warning>
+The endpoints `/v0/admin/external-party/topology/generate`, `/v0/admin/external-party/topology/submit`, `/v0/admin/external-party/setup-proposal/prepare-accept`, `/v0/admin/external-party/setup-proposal/submit-accept` and `/v0/admin/external-party/balance` are deprecated since Splice 0.11.0 and will be removed in Splice 0.12.0. Use the Ledger API as described above instead.
+</Warning>
 
 **Authorization:** Authentication with any valid JWT token as described in [app-auth](/sdks-tools/api-reference/splice-http-apis).
 
@@ -141,16 +143,16 @@ For the common case of wanting to set up an external party in a topology where t
 
 | Endpoint                                                             |
 |----------------------------------------------------------------------|
-| **POST** /v0/admin/external-party/topology/generate                  |
-| **POST** /v0/admin/external-party/topology/submit                    |
+| **POST** /v0/admin/external-party/topology/generate (deprecated)     |
+| **POST** /v0/admin/external-party/topology/submit (deprecated)       |
 | **GET** /v0/admin/external-party/setup-proposal                      |
 | **POST** /v0/admin/external-party/setup-proposal                     |
-| **POST** /v0/admin/external-party/setup-proposal/prepare-accept      |
-| **POST** /v0/admin/external-party/setup-proposal/submit-accept       |
+| **POST** /v0/admin/external-party/setup-proposal/prepare-accept (deprecated) |
+| **POST** /v0/admin/external-party/setup-proposal/submit-accept (deprecated) |
 | **GET** /v0/admin/transfer-preapprovals                              |
 | **GET** /v0/admin/transfer-preapprovals/by-party/`{receiver-party}`    |
 | **DELETE** /v0/admin/transfer-preapprovals/by-party/`{receiver-party}` |
-| **GET** /v0/admin/external-party/balance                             |
+| **GET** /v0/admin/external-party/balance (deprecated)                |
 
 ## User management API
 

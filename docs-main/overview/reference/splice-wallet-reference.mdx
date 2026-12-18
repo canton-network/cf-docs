@@ -22,7 +22,7 @@ The validator operator's party is automatically created during validator initial
 
 The validator app runs several background automations on behalf of wallet users. These handle recurring CC operations without manual intervention.
 
-**Reward collection.** The wallet automation periodically collects and mints reward coupons (validator rewards, app rewards, liveness activity records, and traffic-based app rewards -- see [`Splice.Amulet.RewardCouponV2`](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards)) for each onboarded party, converting them into CC holdings. This runs automatically as long as the validator app is up. To confirm a reward was collected, check the party's transaction history via `POST /v0/wallet/transactions`.
+**Reward collection.** The wallet automation periodically collects and mints reward coupons (validator rewards, app rewards, and, once activated, traffic-based app rewards -- see [`Splice.Amulet.RewardCouponV2`](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards)) for each onboarded party, converting them into CC holdings. This runs automatically as long as the validator app is up. To confirm a reward was collected, check the party's transaction history via `POST /v0/wallet/transactions`.
 
 **Traffic top-ups.** When configured, the validator automatically purchases traffic credits using CC from the operator's wallet whenever the extra traffic balance drops below a threshold. Operators set a `targetThroughput` and `minTopupInterval`, and the automation buys enough traffic to sustain that throughput. On DevNet, the validator taps enough coin automatically if the wallet lacks funds.
 
@@ -31,8 +31,6 @@ The validator app runs several background automations on behalf of wallet users.
 **Auto-accept.** Operators can configure automatic acceptance of incoming transfer offers from specific sender parties. This is configured per sender-receiver party ID pair in the validator's Helm chart or Docker Compose configuration.
 
 ## Transfer Workflows
-
-{/* COPIED_START source="../../../../splice/docs/src/background/tokenomics/cc_transfer_splice_wallet_tokenomics.rst" hash="db11fc8e" */}
 
 {/* Copyright (c) 2024 Digital Asset (Switzerland) GmbH and/or its affiliates. All rights reserved. — SPDX-License-Identifier: Apache-2.0 */}
 
@@ -43,7 +41,6 @@ Wallet UI:
 
 - *Amulet legacy transfer* offer where the receiver has to accept the transfer offer and then automation on
   the sender's side completes the transfer.
-  The `sender` is assigned to the [`ValidatorRewardCoupon`](/sdks-tools/api-reference/splice-daml/splice-amulet/splice-amulet#type-splice-amulet-validatorrewardcoupon-76808) user field.
   These transfers are never featured.
   
 - A two-step, *token standard based* [`Transfer`](/sdks-tools/api-reference/splice-daml/splice-api-token-transfer-instruction-v1/splice-api-token-transferinstructionv1#type-splice-api-token-transferinstructionv1-transfer-51973)
@@ -74,12 +71,10 @@ of the CC for the external party by creating the `TransferPreapproval` and takin
 The legacy or token standard based one-step transfers work the same.
 
 As for the other two transfers, no fees are charged. If the transfer is featured,
-then an `AppRewardCoupon` is created for the `provider` with the amount set
-to `AmuletConfig.transferConfig.extraFeaturedAppRewardAmount / conversionRate` where
-the `USD / CC` `conversionRate` is read from the `OpenMiningRound` contract referenced
-in the transfer.
+it creates a `FeaturedAppActivityMarker` for the `provider`, which SV automation
+converts into an `AppRewardCoupon`. No transfer creates a `ValidatorRewardCoupon`.
+See [Application Tranche](/overview/reference/tokenomics-of-gsync#application-tranche).
 
-{/* COPIED_END */}
 
 ## Wallet API Endpoints
 
@@ -125,10 +120,10 @@ The validator provides APIs for managing CC for external parties -- parties whos
 
 The high-level flow for an external party:
 
-1. Set up the external party's topology using `/v0/admin/external-party/topology/*`
-2. Create a `TransferPreapproval` via `/v0/admin/external-party/setup-proposal` to enable sending and receiving CC
+1. Allocate the external party through the Ledger API (see [Onboard External Party](/appdev/deep-dives/external-signing-onboarding))
+2. Create a `TransferPreapproval` to enable receiving CC: the validator operator creates a proposal via `/v0/admin/external-party/setup-proposal`, which the external party accepts through the Ledger API's interactive submission service
 3. Send CC using the [Token Standard APIs](/appdev/deep-dives/token-standard)
-4. Query balances with `GET /v0/admin/external-party/balance`
+4. Query balances by reading the party's token standard holdings through the Ledger API
 
 For each transfer, the caller must prepare the transaction (obtaining a hash), sign the hash with the external party's private key, and submit the signed transaction back to the participant. See the [validator-internal.yaml](https://raw.githubusercontent.com/canton-network/splice/refs/heads/main/apps/validator/src/main/openapi/validator-internal.yaml) OpenAPI spec for the full endpoint list.
 
