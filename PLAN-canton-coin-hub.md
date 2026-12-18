@@ -21,14 +21,15 @@ Sections: each has one sentence of context and a bullet list of operations, one 
 | Section | Operation | Link target (exists on `main`) |
 |---|---|---|
 | Hold and move CC | Check balance and transaction history | `sdks-tools/development-tools/splice-portfolio/overview`, `appdev/deep-dives/token-standard#reading-and-parsing-transaction-history-involving-token-standard-contracts` |
+distinguish between the audience of the page; e.g, separate rows per role ==> determine the roles of these pages, figure out a good way to contextualize the links wrt them
 | | Transfer CC in one step (to a pre-approved receiver) or in two steps (an offer) | `sdks-tools/development-tools/splice-portfolio/transfers`, `sdks-tools/sdks/wallet-sdk/guides/transfer-types` |
 | | Accept, reject or withdraw a two-step transfer | `splice-portfolio/transfers#accept-or-reject-a-transfer-offer`, `transfer-types#accepting-or-rejecting-a-two-step-transfer` |
 | | Enable, renew or cancel a transfer pre-approval | `splice-portfolio/pre-approvals`, `appdev/modules/m7-canton-coin-preapprovals` |
-| | Merge holdings (UTXOs) | `appdev/deep-dives/token-standard#holding-utxo-management`, `overview/reference/splice-wallet-reference#utxo-management` |
 | | Allocate CC for DvP settlement | `splice-portfolio/allocations`, `appdev/deep-dives/token-standard` (Allocation API section) |
+| | Merge holdings (UTXOs) | `appdev/deep-dives/token-standard#holding-utxo-management`, `overview/reference/splice-wallet-reference#utxo-management` |
 | Buy traffic | Buy traffic for any synchronizer member with a token standard transfer | `global-synchronizer/deployment/synchronizer-traffic#buying-traffic-with-a-token-standard-transfer` |
-| Exceptional operations | Burn CC | `splice-fundamentals/burning-canton-coin` (moved, see 2) |
 | DevNet only | Tap the faucet | `splice-portfolio/devnet-faucet`, `wallet-sdk/guides/performing-a-cc-tap` |
+| Exceptional operations | Burn CC | `splice-fundamentals/burning-canton-coin` (moved, see 2) |
 
 "See also": one bullet per role, each a single line listing links:
 
@@ -42,11 +43,14 @@ Navigation: in `docs.json`, a nested group "Canton Coin" goes first in "Splice F
 
 Considered and rejected: turning the hub into a section of `overview/understand/canton-coin`. That page is a conceptual introduction for newcomers, while the hub is reference material. The hub links to that page for background instead.
 
+> missing: adding links to this page; figure out a good way to learn where these links should be placed and execute it
+
 ### 2. Burn page: move and reframe (net ~+5 lines vs. #2310)
 
 - `git mv overview/reference/burning-canton-coin.mdx global-synchronizer/splice-fundamentals/burning-canton-coin.mdx`. No redirect is needed, because the page has not been published yet.
-- Intro (review comment on line 6): open by saying that holders normally have no reason to burn CC. Burning exists for operational exceptions, for example burning the CC calculated for ghost SVs removed under [CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md) ([tokenomics-announce message 328](https://lists.sync.global/g/tokenomics-announce/message/328)), or featured apps burning the rewards tied to flagged overages before reinstatement (Aug 26, 2026 announcement). This is distinct from SV votes that burn unminted rewards (splice#8654), which need no holder action.
+- Intro (review comment on line 6): open by saying that holders normally have no reason to burn CC. Burning exists for operational exceptions, for example burning the CC calculated for ghost SVs removed under [CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md) ([tokenomics-announce message 328](https://lists.sync.global/g/tokenomics-announce/message/328)). This is distinct from SV votes that burn unminted rewards (splice#8654), which need no holder action.
 - Drop the "CC transfers to other fixed addresses also support ..." paragraph, because the hub lists those.
+> see my review comment: consider dropping the integration part; make sure you fully address my review
 - Memo (review comment on line 32): keep `cip-112/memo:receiver.id=cip-112/burn`, which is what Splice 0.11.0 ships and what meiersi-da/cips#17 specifies.
 
 ### 3. Revert #2310's scattered cross-links (removes ~15 lines)
