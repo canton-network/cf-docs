@@ -28,6 +28,8 @@ An audience is omitted when it has no page. The intro paragraph states this conv
 
 Example line: `- Transfer CC in one or two steps: [in Splice Portfolio](…) · [with the Wallet SDK](…)`.
 
+> merge app and wallet developers
+
 | Section | Operation | Wallet users | Wallet developers | App developers |
 |---|---|---|---|---|
 | Hold and move CC | Check balance and transaction history | `splice-portfolio/overview` | `token-standard#reading-and-parsing-transaction-history-involving-token-standard-contracts` | |
@@ -77,6 +79,7 @@ The changes below address all of the review comments on #2310: the review submit
 - Move it (draft review, `docs.json` line 139): `git mv overview/reference/burning-canton-coin.mdx global-synchronizer/splice-fundamentals/burning-canton-coin.mdx`, nested under the hub (see 1). No redirect is needed, because the page has not been published yet.
 - Intro (draft review, line 6): open by saying that holders normally have no reason to burn CC. Burning exists for operational exceptions, for example burning the CC calculated for ghost SVs removed under [CIP-0111](https://github.com/canton-foundation/cips/blob/main/cip-0111/cip-0111.md) ([tokenomics-announce message 328](https://lists.sync.global/g/tokenomics-announce/message/328)). This is distinct from SV votes that burn unminted rewards (splice#8654), which need no holder action.
 - Focus on the UX only (draft review, line 42): drop the whole "Integrate CC Burning" section, about 40 lines: burn account addressing, V1/V2 metadata and the transfer result. In its place, add one closing line saying that the burn account and the memo are specified in [CIP-0112](https://github.com/canton-foundation/cips/blob/main/cip-0112/cip-0112.md#4321-special-account-identifiers-for-mint-and-burn). That follows "technical details belong at the bottom of the page" from the 2026-12-16 review, and the governance locks page has the same layout.
+> memo is not specified, not sure whether I'll land the PR or not
 - Drop the "CC transfers to other fixed addresses also support ..." paragraph, because the hub lists traffic purchases, and governance locks appear in its SV see-also line. That is how the burn page relates to the other memo-based CC operations, which the 2026-12-16 review summary asked about.
 - Memo: keep `cip-112/memo:receiver.id=cip-112/burn`, which is what Splice 0.11.0 ships and what meiersi-da/cips#17 specifies. You removed the draft comment that questioned it.
 - Comments already addressed in Srikanth's commits:
