@@ -45,6 +45,8 @@ Sections: each gets one sentence of context and a bullet list of operations, one
 
 Navigation: in `docs.json`, a nested group "Canton Coin" goes first in "Splice Fundamentals" and contains the hub, then the burn page. The pattern is the same as the "Ledger Model" group. Burn stays reachable, but under the CC context.
 
+Considered and rejected: turning the hub into a section of `overview/understand/canton-coin`. That page is a conceptual introduction for newcomers, while the hub is reference material. The hub links to that page for background instead.
+
 ### 2. Burn page: move and reframe (net ~+5 lines vs. #2310)
 
 - `git mv overview/reference/burning-canton-coin.mdx global-synchronizer/splice-fundamentals/burning-canton-coin.mdx`. No redirect is needed, because the page has not been published yet.
