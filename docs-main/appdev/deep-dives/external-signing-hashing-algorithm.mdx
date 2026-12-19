@@ -167,15 +167,22 @@ encode(some(5)) = 0x01 || encode(5)
 
 See encoding of optional values below for details.
 
-- ``encode_key_with_maintainers`` *(from V3 only)*: Function encoding a ``GlobalKeyWithMaintainers`` composite value. This is used for the ``key`` field in Create, Exercise, Fetch, and QueryByKey nodes.
+- ``encode_key_with_maintainers`` *(from V3 only)*: Function encoding a ``GlobalKeyWithMaintainers`` composite value. This is used for the ``key`` field in QueryByKey nodes, and through ``encode_optional_key_with_maintainers`` for the optional ``key`` field in Create, Exercise, and Fetch nodes.
 
 ```
 fn encode_key_with_maintainers(key_with_maintainers):
     encode(key_with_maintainers.key.package_name) ||
     encode(key_with_maintainers.key.template_id) ||
     encode(key_with_maintainers.key.key) ||
-    encode(key_with_maintainers.key.hash) ||
+    key_with_maintainers.key.hash || # The hash has a fixed length, so it is not prefixed with its length
     encode(key_with_maintainers.maintainers)
+
+# Normal optional encoding, except the key is encoded with `encode_key_with_maintainers`
+fn encode_optional_key_with_maintainers(optional_key):
+    if (is_set(optional_key))
+        0x01 || encode_key_with_maintainers(optional_key.value)
+    else
+        0x00
 ```
 
 - ``encode_external_call_result``: Function encoding an `ExternalCallResult` composite value. This is used for the `external_call_results` field in Exercise nodes.
@@ -399,7 +406,7 @@ fn encode(text):
 ``` 
 fn encode(contract_id):
     0X08 || # Contract Id Type Tag
-    from_hex_string(contract_id) # Contract IDs are hexadecimal strings, so they need to be decoded as such. They should not be encoded as classic strings
+    encode(from_hex_string(contract_id)) # Contract IDs are hexadecimal strings, so they need to be decoded as such. They should not be encoded as classic strings
 ```
 
 [Protobuf Definition](https://github.com/digital-asset/daml/blob/b5698e2327b83f7d9a5619395cd9b2de21509ab3/sdk/daml-lf/ledger-api-value/src/main/protobuf/com/daml/ledger/api/v2/value.proto#L63)
@@ -586,13 +593,13 @@ fn encode_optional_seed(optional_seed):
       encode(create.lf_version) || # Node LF version
       0x00 || # Create node tag
       encode_optional_seed(find_seed(node.node_id)) ||
-      encode(create.contract_id) ||
+      encode(from_hex_string(create.contract_id)) ||
       encode(create.package_name) ||
       encode(create.template_id) ||
       encode(create.argument) ||
       encode(create.signatories) ||
       encode(create.stakeholders) ||
-      encode_key_with_maintainers(create.key)
+      encode_optional_key_with_maintainers(create.key)
     ```
 
   </Tab>
@@ -604,13 +611,13 @@ fn encode_optional_seed(optional_seed):
         encode(create.lf_version) || # Node LF version
         0x00 || # Create node tag
         encode_optional_seed(find_seed(node.node_id)) ||
-        encode(create.contract_id) ||
+        encode(from_hex_string(create.contract_id)) ||
         encode(create.package_name) ||
         encode(create.template_id) ||
         encode(create.argument) ||
         encode(create.signatories) ||
         encode(create.stakeholders) ||
-        encode_key_with_maintainers(create.key) # new in V3
+        encode_optional_key_with_maintainers(create.key) # new in V3
     ```
 
   </Tab>
@@ -623,7 +630,7 @@ fn encode_optional_seed(optional_seed):
         encode(create.lf_version) || # Node LF version
         0x00 || # Create node tag
         encode_optional_seed(find_seed(node.node_id)) ||
-        encode(create.contract_id) ||
+        encode(from_hex_string(create.contract_id)) ||
         encode(create.package_name) ||
         encode(create.template_id) ||
         encode(create.argument) ||
@@ -645,7 +652,7 @@ fn encode_optional_seed(optional_seed):
         encode(exercise.lf_version) || # Node LF version
         0x01 || # Exercise node tag
         encode_seed(find_seed(node.node_id).get) ||
-        encode(exercise.contract_id) ||
+        encode(from_hex_string(exercise.contract_id)) ||
         encode(exercise.package_name) ||
         encode(exercise.template_id) ||
         encode(exercise.signatories) ||
@@ -658,7 +665,7 @@ fn encode_optional_seed(optional_seed):
         encode(exercise.exercise_result) ||
         encode(exercise.choice_observers) ||
         encode(exercise.by_key) ||
-        encode_key_with_maintainers(exercise.key) ||
+        encode_optional_key_with_maintainers(exercise.key) ||
         encode_external_call_result(exercise.external_call_results) || # new in V4
         encode(exercise.children)
     ```
@@ -671,7 +678,7 @@ fn encode_optional_seed(optional_seed):
         encode(exercise.lf_version) || # Node LF version
         0x01 || # Exercise node tag
         encode_seed(find_seed(node.node_id).get) ||
-        encode(exercise.contract_id) ||
+        encode(from_hex_string(exercise.contract_id)) ||
         encode(exercise.package_name) ||
         encode(exercise.template_id) ||
         encode(exercise.signatories) ||
@@ -684,7 +691,7 @@ fn encode_optional_seed(optional_seed):
         encode(exercise.exercise_result) ||
         encode(exercise.choice_observers) ||
         encode(exercise.by_key)  || # new in V3
-        encode_key_with_maintainers(exercise.key) || # new in V3
+        encode_optional_key_with_maintainers(exercise.key) || # new in V3
         encode(exercise.children)
     ```
 
@@ -697,7 +704,7 @@ fn encode_optional_seed(optional_seed):
         encode(exercise.lf_version) || # Node LF version
         0x01 || # Exercise node tag
         encode_seed(find_seed(node.node_id).get) ||
-        encode(exercise.contract_id) ||
+        encode(from_hex_string(exercise.contract_id)) ||
         encode(exercise.package_name) ||
         encode(exercise.template_id) ||
         encode(exercise.signatories) ||
@@ -729,15 +736,15 @@ For Exercise nodes, the node seed **MUST** be defined. Therefore it is encoded a
     fn encode_node(fetch):
         encode(fetch.lf_version) || # Node LF version
         0x02 || # Fetch node tag
-        encode(fetch.contract_id) ||
+        encode(from_hex_string(fetch.contract_id)) ||
         encode(fetch.package_name) ||
         encode(fetch.template_id) ||
         encode(fetch.signatories) ||
         encode(fetch.stakeholders) ||
         encode(fetch.interface_id) ||
         encode(fetch.acting_parties) ||
-        encode(exercise.by_key) ||
-        encode_key_with_maintainers(exercise.key)
+        encode(fetch.by_key) ||
+        encode_optional_key_with_maintainers(fetch.key)
     ```
   </Tab>
 
@@ -747,15 +754,15 @@ For Exercise nodes, the node seed **MUST** be defined. Therefore it is encoded a
     fn encode_node(fetch):
         encode(fetch.lf_version) || # Node LF version
         0x02 || # Fetch node tag
-        encode(fetch.contract_id) ||
+        encode(from_hex_string(fetch.contract_id)) ||
         encode(fetch.package_name) ||
         encode(fetch.template_id) ||
         encode(fetch.signatories) ||
         encode(fetch.stakeholders) ||
         encode(fetch.interface_id) ||
         encode(fetch.acting_parties) ||
-        encode(exercise.by_key)  || # new in V3
-        encode_key_with_maintainers(exercise.key) # new in V3
+        encode(fetch.by_key)  || # new in V3
+        encode_optional_key_with_maintainers(fetch.key) # new in V3
     ```
   </Tab>
 
@@ -766,7 +773,7 @@ For Exercise nodes, the node seed **MUST** be defined. Therefore it is encoded a
         0x01 || # Node encoding version
         encode(fetch.lf_version) || # Node LF version
         0x02 || # Fetch node tag
-        encode(fetch.contract_id) ||
+        encode(from_hex_string(fetch.contract_id)) ||
         encode(fetch.package_name) ||
         encode(fetch.template_id) ||
         encode(fetch.signatories) ||
@@ -827,7 +834,7 @@ This node type is only present in hashing scheme V3 and higher.
             encode(query_by_key.template_id) ||
             encode(query_by_key.exhaustive) ||
             encode_key_with_maintainers(query_by_key.key) ||
-            encode(query_by_key.result)
+            encode(query_by_key.result) # List of contract IDs, each encoded as encode(from_hex_string(contract_id))
     ```
 
   </Tab>
@@ -841,7 +848,7 @@ This node type is only present in hashing scheme V3 and higher.
             encode(query_by_key.template_id) ||
             encode(query_by_key.exhaustive) ||
             encode_key_with_maintainers(query_by_key.key) ||
-            encode(query_by_key.result)
+            encode(query_by_key.result) # List of contract IDs, each encoded as encode(from_hex_string(contract_id))
     ```
 
   </Tab>
@@ -875,8 +882,8 @@ The final part of `PreparedTransaction` is metadata. Note that all fields of the
         encode(metadata.synchronizer_id) ||
         encode(metadata.min_ledger_effective_time) ||
         encode(metadata.max_ledger_effective_time) ||
-        encode(metadata.submission_time) ||
-        encode(metadata.disclosed_events) ||
+        encode(metadata.preparation_time) ||
+        encode(metadata.input_contracts) ||
         encode(metadata.max_record_time)
     ```
 
@@ -892,8 +899,8 @@ The final part of `PreparedTransaction` is metadata. Note that all fields of the
         encode(metadata.synchronizer_id) ||
         encode(metadata.min_ledger_effective_time) ||
         encode(metadata.max_ledger_effective_time) ||
-        encode(metadata.submission_time) ||
-        encode(metadata.disclosed_events) ||
+        encode(metadata.preparation_time) ||
+        encode(metadata.input_contracts) ||
         encode(metadata.max_record_time)
     ```
 
@@ -910,20 +917,19 @@ The final part of `PreparedTransaction` is metadata. Note that all fields of the
             encode(metadata.synchronizer_id) ||
             encode(metadata.min_ledger_effective_time) ||
             encode(metadata.max_ledger_effective_time) ||
-            encode(metadata.submission_time) ||
-            encode(metadata.disclosed_events) ||
-            encode(metadata.max_record_time)
+            encode(metadata.preparation_time) ||
+            encode(metadata.input_contracts)
         ```
 
     </Tab>
 </Tabs>
 
-### ProcessedDisclosedContract
+### InputContract
 
 ``` 
-fn encode(processed_disclosed_contract):
-    encode(processed_disclosed_contract.created_at) ||
-    encode(processed_disclosed_contract.contract)
+fn encode(input_contract):
+    encode(input_contract.created_at) ||
+    sha_256(encode_node(input_contract.v1)) # Encoded as a Create node with no node seed (0x00), then hashed
 ```
 
 ### Metadata Hash
