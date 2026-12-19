@@ -1,0 +1,171 @@
+---
+title: "Sequencer Public API Rate Limits"
+sidebarTitle: "Sequencer Rate Limits"
+description: "Rate limiting of gRPC requests on the sequencer public API"
+---
+
+The sequencer can reject requests that arrive on its public API faster than a configured rate, per gRPC method and per client IP. This protects the sequencer from a client that sends far more requests than it needs to, whether by accident or on purpose, before those requests reach the database.
+
+This is the sequencer side of the application-level limits described in [SV Rate Limits](/global-synchronizer/production-operations/sv-rate-limits). It is enforced by the sequencer itself, not by the SV or Scan app, and it is configured in the sequencer's own configuration.
+
+Rate limiting is off unless it is configured. A sequencer without a `rate-limiting` section does not limit anything.
+
+## How a limit is enforced
+
+Every limit is a token bucket. A bucket is filled at `rate-per-second` tokens per second and each request takes one token. A request that finds the bucket empty is rejected. A bucket starts with one second worth of tokens, so a client that has been idle may send a short burst at once and is then held to the configured rate.
+
+A limit may add a second, lower rate that is enforced on average over a longer window.
+
+Limits live under the sequencer's `rate-limiting` section, which has this shape:
+
+```hocon
+canton.sequencers.<sequencer>.public-api.rate-limiting {
+  client-ip-headers = ["x-forwarded-for", "x-real-ip"]
+  throttle-logging-rate-per-second = 10
+
+  global { ... }           # all methods, all clients
+  default { ... }          # one method, all clients, for methods not named below
+  rate-limiters {
+    "<grpc-method>" { ... }  # one named method, all clients
+  }
+}
+```
+
+Each of `global`, `default` and an entry of `rate-limiters` is a limit, and takes these keys:
+
+```hocon
+{
+  rate-per-second = 100
+  sustained-rate-per-second = 50
+  sustained-window-seconds = 60
+  enabled = true
+
+  per-client-ip {
+    enabled = false
+    max-attribute-values = 10000
+    limit { rate-per-second = 10 }        # the limit each client IP gets
+    attribute-overrides {
+      "10.0.0.0/8" { rate-per-second = 50 }
+    }
+  }
+}
+```
+
+The four rate keys below are accepted at every one of these paths under `rate-limiting`:
+
+- on a limit itself, `global.rate-per-second`, `default.rate-per-second`, `rate-limiters."<grpc-method>".rate-per-second`,
+- on the limit each client IP gets, `default.per-client-ip.limit.rate-per-second` and the same under `global` or a `rate-limiters` entry,
+- on a network override, `default.per-client-ip.attribute-overrides."10.0.0.0/8".rate-per-second`.
+
+Their defaults apply once you have written that limit down. They say nothing about whether the sequencer limits anything at all: with no `rate-limiting` section there are no limits to enable.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `rate-per-second` | the peak rate, enforced over a one second window | none, must be set |
+| `sustained-rate-per-second` | an additional average rate, enforced over the window below | not set |
+| `sustained-window-seconds` | the window the sustained rate is averaged over, at least 1 | 60 |
+| `enabled` | `false` makes this limit admit every request and register no metrics | `true`, so a limit you configure is in force |
+
+Both rates must admit a request for it to pass. A rate of `0`, for either rate, rejects every request. Setting `enabled = false` is how a configured limit is switched off, not setting its rate to zero.
+
+## Which limits apply to a request
+
+For each request the sequencer evaluates up to four limits, from the narrowest to the widest:
+
+1.  **the per-client-IP limit of the called method**, `rate-limiters."<method>".per-client-ip`, or `default.per-client-ip` for a method that is not named there. Keeps one client from monopolising one expensive method: say 10 `SendAsync` per second per client IP.
+2.  **the per-client-IP limit across all methods**, `global.per-client-ip`. Keeps that same client from spreading the load over many methods instead: say 50 requests per second per client IP, whatever it calls.
+3.  **the limit of the called method, across all clients**, `rate-limiters."<method>"` or `default`. Caps what one method can cost the sequencer however many clients are calling it: say 100 `SendAsync` per second in total, one bucket shared by all client IPs.
+4.  **the limit across all methods and all clients**, `global`. The ceiling for the whole public API: say 200 requests per second, again shared by all client IPs and all methods.
+
+The evaluation stops at the first limit that rejects, so a rejected request does not consume tokens from the wider limits it shares with other clients. Every limit that applies has to admit the request.
+
+A method with no entry in `rate-limiters` uses the `default` limit. Per-client-IP limiting is off unless it is enabled on the limit in question.
+
+Per-client-IP limiters keep one token bucket per client IP, in a cache of at most `per-client-ip.max-attribute-values` entries (10000 by default). A bucket that has not been used for a full sustained window is dropped, which does not change the enforced rate, because an idle bucket would have refilled by then. If the cache is full, the least recently used bucket is evicted and its state is lost, which the sequencer reports with a throttled warning naming the limiter. If you see it, raise `max-attribute-values`.
+
+## Trust assumptions
+
+<Warning>
+The client IP is taken from the HTTP headers named in `client-ip-headers`, which defaults to `["x-forwarded-for", "x-real-ip"]`. **Those headers are set by the client.** Unless an ingress the client cannot bypass overwrites them, a client that rotates the header value gets a fresh budget for every request and per-client-IP limiting has no effect.
+
+Set `client-ip-headers` to a header your own ingress fully controls, that is, rewrites rather than appends to or passes through, for example `["x-envoy-external-address"]` behind an Envoy proxy.
+</Warning>
+
+The first header in the list that is present and whose value parses as an IP literal is used. For a comma separated list such as `X-Forwarded-For`, the first entry is taken. If no configured header yields an IP, the sequencer falls back to the TCP source address of the connection. That address cannot be spoofed by the client, but behind a proxy it is the proxy's address, so every client sharing that proxy is limited as one.
+
+A sequencer whose `client-ip-headers` names no usable header refuses to start, rather than silently limiting all clients of a proxy as one.
+
+Clients are limited per IPv6 `/64` rather than per address, because a single client is typically assigned a whole `/64` and could otherwise get a fresh budget for every request by picking another address out of its own prefix.
+
+These limits are a guard against excessive load, not an authorization mechanism. They apply per sequencer process, so a client that reaches several sequencers gets a separate budget on each, and a sequencer that restarts starts with empty counters.
+
+## Setting it up
+
+A minimal configuration limits every method to a shared rate:
+
+```hocon
+canton.sequencers.<sequencer>.public-api.rate-limiting {
+  global.rate-per-second = 200
+  default.rate-per-second = 100
+}
+```
+
+<Warning>
+Leaving `global` out is not the same as leaving it at `200`. If the `global` section is absent entirely, its default additionally caps **every client IP at 10 requests per second** across all methods, on top of the overall 200 per second, and that cap also constrains every override you configure. Writing `global.rate-per-second` is enough to switch that cap off.
+</Warning>
+
+Per-client-IP limits are enabled per limit, and may carry overrides for a single client or network, keyed by an IP network in CIDR notation:
+
+```hocon
+canton.sequencers.<sequencer>.public-api.rate-limiting {
+  global.rate-per-second = 200
+  default {
+    rate-per-second = 100
+    per-client-ip {
+      enabled = true
+      limit.rate-per-second = 10
+      attribute-overrides {
+        "10.0.0.0/8".rate-per-second = 50
+      }
+    }
+  }
+  rate-limiters {
+    "com.digitalasset.canton.sequencer.api.v30.SequencerService/SendAsync".rate-per-second = 50
+  }
+}
+```
+
+Note the quotes. The keys of `rate-limiters` and of `attribute-overrides` contain dots and slashes, which HOCON reads as path separators.
+
+The most specific network containing the client IP wins. A bare IPv4 address denotes a single host. An IPv6 key has to be a `/64` or wider, because clients are grouped by `/64`: a more specific key could never match, so the sequencer refuses to start if it finds one. A bare IPv6 address is a `/128` and is therefore rejected.
+
+On a Splice deployment the section is supplied like any other sequencer configuration override:
+
+```yaml
+   - name: ADDITIONAL_CONFIG_SEQUENCER_RATE_LIMIT
+     value: |
+       canton.sequencers.sequencer.public-api.rate-limiting {
+         global.rate-per-second = 200
+         default.rate-per-second = 100
+       }
+```
+
+## Rejections
+
+A rejected request fails with `SERVER_OVERLOADED`, which maps to the gRPC status `ABORTED` and asks the client to retry after five seconds. The error names the limit that rejected, for example `limiter: per-client-ip <method>`, so a client reporting the error tells you which limit to look at. The client IP is not included, so one client never sees another's address.
+
+Rejections are logged at a throttled rate, `throttle-logging-rate-per-second`, which defaults to 10 per second, so a flood of rejected requests cannot become a flood of log lines. Setting it to `0` turns rejection logging off altogether.
+
+## Monitoring
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `daml.rate_limiting` | meter | requests seen by a limiter |
+| `daml.rate_limiting_max_limit_per_second` | gauge | the configured peak rate of each limiter |
+| `daml.rate_limiting_unknown_attribute_not_limited` | meter | requests a per-client-IP limiter admitted without limiting, because no client IP could be resolved |
+
+Prometheus replaces the dots with underscores, so the first one is scraped as `daml_rate_limiting`.
+
+All three carry the labels `limiter`, the called method or `global`, and `limiter_type`, either `global` or `per-attribute`. `daml.rate_limiting` adds `result`, either `accepted` or `rejected`. The per-client-IP limiters add `limiter_attribute`, which is `client_ip`.
+
+A steady, non-zero `daml.rate_limiting_unknown_attribute_not_limited` means per-client-IP limiting is not actually in effect: check `client-ip-headers` against what your ingress sets.
