@@ -366,7 +366,9 @@ We support both Cloud-hosted Postgres instances and Postgres instances running i
 
 ### Creating k8s Secrets for Postgres Passwords
 
-All apps support reading the Postgres password from a Kubernetes secret. By default, all apps use the Postgres user `cnadmin`; we recommend giving the SV, Scan and validator apps [dedicated Postgres roles](#dedicated-postgres-roles-per-app-recommended). The password can be setup with the following command, assuming you set the environment variables `POSTGRES_PASSWORD_XXX` to secure values:
+All apps support reading the Postgres password from a Kubernetes secret.
+By default, all apps use the Postgres user `cnadmin`; as an extra hardening step we recommend giving the SV, Scan and validator apps [dedicated Postgres users](/global-synchronizer/production-operations/sv-security#dedicated-postgres-users-per-app).
+The password can be setup with the following command, assuming you set the environment variables `POSTGRES_PASSWORD_XXX` to secure values:
 
 <ExternalSpliceMainSpliceRstCodeDocsSrcSvOperatorSvHelmBash507 />
 
@@ -422,30 +424,6 @@ If you wish to use cloud-hosted Postgres instances, please configure and initial
 - Use Postgres version 18
 - Create a database called `cantonnet` (this is a dummy database that will not be filled with actual data; additional databases will be created as part of deployment and initialization)
 - Create a user called `cnadmin` with the password as configured in the kubernetes secrets above
-
-### Dedicated Postgres roles per app (recommended)
-
-The SV app, Scan app and validator app share the `apps-pg` instance. To limit what a compromised app can do, run each of them under its own Postgres role that owns only its own database. Create one secret per app with the password for its role:
-
-```bash
-kubectl create secret generic sv-app-pg-secret --from-literal=postgresPassword=${POSTGRES_PASSWORD_SV_APP} -n sv
-kubectl create secret generic scan-app-pg-secret --from-literal=postgresPassword=${POSTGRES_PASSWORD_SCAN_APP} -n sv
-kubectl create secret generic validator-app-pg-secret --from-literal=postgresPassword=${POSTGRES_PASSWORD_VALIDATOR_APP} -n sv
-```
-
-Then set the following in `sv-values.yaml`, `scan-values.yaml` and `sv-validator-values.yaml` respectively:
-
-```yaml
-persistence:
-  user: sv_app                      # scan_app / validator_app
-  secretName: sv-app-pg-secret      # scan-app-pg-secret / validator-app-pg-secret
-  adminUser: cnadmin
-  adminSecretName: apps-pg-secret
-```
-
-On every start, the app's `pg-init` init container connects as `adminUser` and creates or updates the role (without superuser, `CREATEDB` or `CREATEROLE` privileges), makes it the owner of the app's database and everything in it, and revokes the default public `CONNECT` privilege on the database. Roles that already hold privileges in the database, such as your own read-only roles, keep their access. This works for new nodes and for nodes that so far used `cnadmin` for everything. The admin password is mounted only into the init container, not into the app container.
-
-To roll back, revert the values and upgrade again; `cnadmin` keeps access to the app-owned databases.
 
 Note that the default Helm values files used below assume that the Postgres instances are deployed using the Helm charts above, thus are accessible at hostname sequencer-pg, mediator-pg, etc. If you are using cloud-hosted Postgres instances, please override the hostnames under `persistence.host` with the IP addresses of the Postgres instances. To avoid conflicts across migration IDs, you will also need to ensure that `persistence.databaseName` is unique per component (participant, sequencer, mediator) and migration ID.
 
