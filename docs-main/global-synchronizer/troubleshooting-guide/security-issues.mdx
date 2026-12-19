@@ -138,6 +138,18 @@ Canton generates cryptographic keys during node initialization. If you need to r
 
 Key rotation requires careful coordination. Always test in a non-production environment first.
 
+### Namespace Has Been Revoked
+
+**Symptom:** the node can't sign topology transactions, for example package vetting fails with `TOPOLOGY_NO_APPROPRIATE_SIGNING_KEY_IN_STORE`, and adding a root `NamespaceDelegation` again is rejected:
+
+```text
+TOPOLOGY_NAMESPACE_HAS_BEEN_REVOKED(10,<correlation id>): The namespace <namespace fingerprint> has been revoked.
+```
+
+**Cause:** the root namespace certificate was removed. This revokes the namespace on the synchronizer permanently, and the remaining delegations to intermediate keys no longer authorize anything. Keeping the root key in your key store or restoring an identities backup doesn't change this.
+
+**Resolution:** a revoked namespace can't be restored. You need a new namespace, with new parties and participants that take over the contracts, as described under "Rotating the Root Namespace Key" in [Key Management](/global-synchronizer/production-operations/key-management). To avoid this, only revoke and replace intermediate delegations when you rotate keys.
+
 {/* COPIED_START source="docs-website:docs/replicated/canton/3.5/participant/howtos/troubleshoot/tls.rst" hash="156f13a7" */}
 
 ## Troubleshoot TLS

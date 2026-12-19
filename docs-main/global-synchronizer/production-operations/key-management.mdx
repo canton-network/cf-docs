@@ -1163,6 +1163,28 @@ participants in that new namespace, and transfer the contracts to the new partie
 
 </Tabs>
 
+### Check which key signs topology transactions
+
+Loading a new intermediate delegation doesn't retire the old one. Until you revoke the old delegation, both keys can authorize topology transactions for your namespace, and the node doesn't prefer the key you added last. It picks from the namespace keys in its own key store that may sign the transaction, prefers keys further from the root certificate, and breaks ties by key fingerprint. With two intermediate keys that the root key delegated directly, the node may keep using the old one.
+
+To see which key the node used, look at `signedBy` on a topology transaction it created after you loaded the new delegation. Package vetting is a convenient one to check, because the node updates it whenever you upload a DAR or upgrade. Replace `global` with your synchronizer alias if it differs:
+
+```text
+@ participant1.topology.vetted_packages.list(store = participant1.synchronizers.id_of("global")).map(r => (r.context.validFrom, r.context.signedBy))
+```
+
+The entry with the latest `validFrom` shows the fingerprint of the key that signed it. Compare it with the fingerprint of your new intermediate key.
+
+To make the node use only the new key, revoke the old delegation as shown in the intermediate key rotation steps above, which load the revocation and the new delegation together. With an offline root key, you don't need `propose_delegation`: the certificate you signed offline and loaded with `load_single_from_file` is the delegation. `propose_delegation` is for nodes that hold the root key themselves.
+
+### Never remove the root certificate
+
+<Warning>
+Don't remove your node's root namespace certificate, the `NamespaceDelegation` that the root key signs for itself. Removing it revokes the namespace on the synchronizer permanently. Delegations to intermediate keys can no longer authorize anything, so the node fails to sign topology transactions such as package vetting, and the synchronizer rejects any attempt to add the root certificate again with `TOPOLOGY_NAMESPACE_HAS_BEEN_REVOKED`. Restoring an identities backup doesn't undo this, because the revocation is part of the synchronizer's topology state.
+
+To change keys, revoke and replace intermediate delegations only.
+</Warning>
+
 {/* COPIED_START source="docs-website:docs/replicated/canton/3.5/participant/howtos/optimize/session_keys.rst" hash="23551d35" */}
 
 ## Configure session keys
