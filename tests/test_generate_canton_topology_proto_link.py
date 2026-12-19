@@ -131,3 +131,33 @@ def test_main_fails_when_url_check_returns_404(
 
     assert module.main() == 1
     assert not output.exists()
+
+
+def test_latest_stable_version_skips_unflagged_release_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = load_module()
+    releases = [
+        {"tag_name": "v3.8.0-rc2", "prerelease": False, "draft": False},
+        {"tag_name": "v3.7.5", "prerelease": False, "draft": False},
+        {"tag_name": "v3.9.0", "prerelease": True, "draft": False},
+        {"tag_name": "v3.6.9", "prerelease": False, "draft": True},
+        {"tag_name": "v3.6.4", "prerelease": False, "draft": False},
+    ]
+    monkeypatch.setattr(module, "fetch_json", lambda _url, _timeout: releases)
+
+    assert module.fetch_latest_stable_canton_version(1.0) == "3.7.5"
+
+
+def test_latest_stable_version_fails_without_a_stable_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = load_module()
+    monkeypatch.setattr(
+        module,
+        "fetch_json",
+        lambda _url, _timeout: [{"tag_name": "v3.8.0-rc2", "prerelease": False}],
+    )
+
+    with pytest.raises(RuntimeError, match="No stable Canton release"):
+        module.fetch_latest_stable_canton_version(1.0)

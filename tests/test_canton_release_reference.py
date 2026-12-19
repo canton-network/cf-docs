@@ -75,5 +75,45 @@ class RunReferenceScriptTests(unittest.TestCase):
         overridden_run.assert_called_once()
 
 
+class ResolveReleaseAssetTests(unittest.TestCase):
+    def test_latest_skips_release_candidate_not_flagged_as_prerelease(self) -> None:
+        requested: list[str] = []
+
+        def fake_api(path: str):
+            requested.append(path)
+            if "/releases/tags/" in path:
+                self.assertTrue(path.endswith("/v3.7.5"), path)
+                return {
+                    "tag_name": "v3.7.5",
+                    "assets": [
+                        {
+                            "name": "canton-open-source-3.7.5.tar.gz",
+                            "browser_download_url": "https://example.test/c.tar.gz",
+                            "size": 10,
+                            "digest": "sha256:" + "a" * 64,
+                        }
+                    ],
+                }
+            if path.endswith("page=1"):
+                return [
+                    {"tag_name": "v3.8.0-rc2", "prerelease": False, "draft": False},
+                    {"tag_name": "v3.7.5", "prerelease": False, "draft": False},
+                    {"tag_name": "v3.6.4", "prerelease": False, "draft": False},
+                ]
+            return []
+
+        with mock.patch.object(release_reference, "github_api_json", fake_api):
+            asset = release_reference.resolve_release_asset()
+
+        self.assertEqual((asset.tag, asset.version), ("v3.7.5", "3.7.5"))
+        self.assertFalse(any("/latest" in path or "rc2" in path for path in requested))
+
+    def test_explicit_prerelease_tag_is_still_rejected(self) -> None:
+        payload = {"tag_name": "v3.8.0-rc2", "assets": []}
+        with mock.patch.object(release_reference, "github_api_json", lambda _path: payload):
+            with self.assertRaisesRegex(ValueError, "stable Canton release tag"):
+                release_reference.resolve_release_asset(tag="v3.8.0-rc2")
+
+
 if __name__ == "__main__":
     unittest.main()

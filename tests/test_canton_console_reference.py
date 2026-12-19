@@ -126,9 +126,22 @@ Mediator Administration Commands
                 }
             ],
         }
+        requested: list[str] = []
+
+        def fake_api(path: str):
+            requested.append(path)
+            if "/releases/tags/" in path:
+                return payload
+            if not path.endswith("page=1"):
+                return []
+            return [
+                {"tag_name": "v3.8.0-rc2", "prerelease": False, "draft": False},
+                {"tag_name": "v3.5.15", "prerelease": False, "draft": False},
+            ]
+
         original = generator.github_api_json
         try:
-            generator.github_api_json = lambda _path: payload
+            generator.github_api_json = fake_api
             resolved = generator.resolve_release_asset(
                 release_repo="digital-asset/canton", tag=None
             )
@@ -136,6 +149,7 @@ Mediator Administration Commands
             generator.github_api_json = original
 
         self.assertEqual(resolved, self.asset)
+        self.assertFalse(any("rc2" in path or "/latest" in path for path in requested))
 
     def test_resolve_public_source_artifact_verifies_the_git_blob(self) -> None:
         content = b"Console Commands\n================\n"
