@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import difflib
+import os
+import shutil
 from pathlib import Path
 
 from x2mdx.cli import main as cli_main
 
 FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures" / "expected"
+UPDATE_FIXTURES = os.environ.get("UPDATE_X2MDX_FIXTURES") == "1"
 
 
 def run_x2mdx(args: list[str]) -> None:
@@ -30,11 +33,25 @@ def text_file_tree(root: Path, *, suffixes: tuple[str, ...] = (".mdx", ".json"))
     }
 
 
+def _write_fixture_tree(actual_root: Path, fixture_name: str) -> None:
+    expected_root = FIXTURE_ROOT / fixture_name
+    if expected_root.exists():
+        shutil.rmtree(expected_root)
+    expected_root.mkdir(parents=True, exist_ok=True)
+    for relative_path, content in text_file_tree(actual_root).items():
+        target = expected_root / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+
 def assert_text_tree_matches_fixture(actual_root: Path, fixture_name: str) -> None:
     expected_root = FIXTURE_ROOT / fixture_name
     actual = text_file_tree(actual_root)
     expected = text_file_tree(expected_root)
     if actual != expected:
+        if UPDATE_FIXTURES:
+            _write_fixture_tree(actual_root, fixture_name)
+            return
         shared_files = sorted(set(actual) & set(expected))
         first_diff = ""
         for path in shared_files:
