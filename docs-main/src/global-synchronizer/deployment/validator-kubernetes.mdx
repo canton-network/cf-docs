@@ -132,7 +132,7 @@ Example `additionalJvmOptions` for the validator helm chart that proxies externa
 
 ## Configuring PostgreSQL authentication
 
-The PostgreSQL instance that the helm charts create, and all apps that depend on it, require the user's password to be set through Kubernetes secrets. Currently, all apps use the Postgres user `cnadmin`. The password can be setup with the following command, assuming you set the environment variable `POSTGRES_PASSWORD` to a secure value:
+The PostgreSQL instance that the helm charts create, and all apps that depend on it, require the user's password to be set through Kubernetes secrets. By default, all apps use the Postgres user `cnadmin`. The password can be setup with the following command, assuming you set the environment variable `POSTGRES_PASSWORD` to a secure value:
 
 <div className="todo">
 
@@ -141,6 +141,24 @@ call out the option of using a managed postgres instance
 </div>
 
 <ExternalSpliceMainSpliceRstCodeDocsSrcValidatorOperatorValidatorHelmBash145 />
+
+We recommend running the validator app under a dedicated Postgres role instead of `cnadmin`. Create a secret with the password for that role:
+
+```bash
+kubectl create secret generic validator-app-pg-secret --from-literal=postgresPassword=${POSTGRES_PASSWORD_VALIDATOR_APP} -n validator
+```
+
+and set the following in `validator-values.yaml`:
+
+```yaml
+persistence:
+  user: validator_app
+  secretName: validator-app-pg-secret
+  adminUser: cnadmin
+  adminSecretName: postgres-secrets
+```
+
+On every start, the `pg-init` init container connects as `adminUser` and creates or updates the role (without superuser, `CREATEDB` or `CREATEROLE` privileges), makes it the owner of the validator database and everything in it, and revokes the default public `CONNECT` privilege on the database. Roles that already hold privileges in the database keep their access. For a managed Postgres, use its administrative user as `adminUser`. To roll back, revert the values and upgrade again.
 
 ## Preparing for Validator Onboarding
 
