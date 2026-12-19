@@ -1,0 +1,137 @@
+---
+title: "Dedicated Synchronizer Operations"
+description: "Admit validators, read the traffic report and monitor traffic on a dedicated synchronizer"
+---
+
+These are the day-to-day tasks of the operator of a dedicated synchronizer deployed as in [Dedicated Synchronizer Helm Deployment](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-deployment). For upgrades, see [Dedicated Synchronizer Upgrades](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades). If a member's traffic is not granted, see the [runbook](/global-synchronizer/troubleshooting-guide/runbooks#runbook-dedicated-synchronizer-traffic-not-granted).
+
+## Admit a validator
+
+The synchronizer admits only participants its owner has permissioned. For background, see [Bootstrap a permissioned Synchronizer](/global-synchronizer/extension-synchronizers/synchronizer-operations#bootstrap-a-permissioned-synchronizer). Every participant you admit gets unlimited traffic, and the paymaster pays for what it uses. To admit a validator:
+
+1. The validator sends you its participant ID, as described in [Join a dedicated synchronizer](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-traffic#join-a-dedicated-synchronizer).
+2. Permission it in the console from [Bootstrap the synchronizer](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-deployment#bootstrap-the-synchronizer), on the sequencer, which holds the synchronizer's owner key. On a synchronizer with several owners, enough owners to reach the threshold run this, each with `synchronize = None` as a further argument:
+
+   ```scala
+   sequencer.topology.participant_synchronizer_permissions.propose(
+     sequencer.synchronizer_id,
+     ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID"),
+     ParticipantPermission.Submission,
+   )
+   ```
+
+3. Wait for the sync operator app to set the participant's traffic limit. It looks for new permissions every 30 seconds and logs each limit it sets. For a participant that has not connected yet, the message ends in `to the maximum before it joined`:
+
+   ```bash
+   kubectl logs -n dedicated-sync deployment/sync-operator-app | grep -i 'traffic limit for'
+   ```
+
+4. Send the validator the URL of the sequencer's public API.
+
+Read the participant's traffic on the sequencer. Before the participant has connected, the sequencer reports its traffic state only with `includeOnboardingMembers = true`, which lets you check that the limit is set before you send the URL:
+
+```scala
+sequencer.traffic_control.traffic_state_of_members(
+  Seq(ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID")),
+  includeOnboardingMembers = true,
+)
+```
+
+`extraTrafficPurchased` is the participant's limit, 9223372036854775807 for unlimited traffic, and `extraTrafficConsumed` is the traffic it has used.
+
+## Read the traffic report
+
+The sync operator app reports the traffic charged to the synchronizer's participants for each 10-minute interval. The intervals start at XX:00, XX:10 and so on, in UTC. The paymaster [pays from this report](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-traffic#pay-for-traffic), so read it for the period you agreed on and pass it on. On a synchronizer with several nodes, every operator's app reports the same numbers.
+
+The report is on the app's API, on port 5016 of the `sync-operator-app` service, which you can reach with `kubectl port-forward -n dedicated-sync service/sync-operator-app 5016:5016`. A request needs a token from your OIDC provider for the audience you set in [Deploy the sync operator app](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-deployment#deploy-the-sync-operator-app). The start and the end of the requested range must be aligned to the intervals:
+
+```bash
+export SYNC_OPERATOR_URL=http://localhost:5016
+export TOKEN=...
+curl -sS -H "Authorization: Bearer $TOKEN" \
+  "$SYNC_OPERATOR_URL/api/syncoperator/v0/traffic-report?start_record_time=2026-11-01T00:00:00Z&end_record_time=2026-11-01T00:20:00Z"
+```
+
+The response lists the intervals with the traffic charged in each, in bytes:
+
+```json
+{
+  "intervals": [
+    {
+      "start_record_time": "2026-11-01T00:00:00Z",
+      "end_record_time": "2026-11-01T00:10:00Z",
+      "traffic_consumed": 51234
+    },
+    {
+      "start_record_time": "2026-11-01T00:10:00Z",
+      "end_record_time": "2026-11-01T00:20:00Z",
+      "traffic_consumed": 0
+    }
+  ]
+}
+```
+
+A response holds at most 100 intervals. When the range has more, the response also has `next_start_record_time`, which is where to continue. A 30-day month is 4,320 intervals, so 44 requests. Save this script as `traffic-report.sh` to read a whole range and get it as one JSON document. It needs `jq`, and curl 7.76 or later:
+
+```bash
+#!/usr/bin/env bash
+# Reads the traffic report for [START, END) page by page and prints it as one JSON document.
+set -euo pipefail
+next=$1
+pages=
+while [ -n "$next" ]; do
+  page=$(curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+    "$SYNC_OPERATOR_URL/api/syncoperator/v0/traffic-report?start_record_time=$next&end_record_time=$2") ||
+    { echo "$page" >&2; exit 1; }
+  pages+=$page
+  next=$(jq -r '.next_start_record_time // empty' <<<"$page")
+done
+jq -s '{intervals: map(.intervals) | add}' <<<"$pages"
+```
+
+For example, for November 2026:
+
+```bash
+./traffic-report.sh 2026-11-01T00:00:00Z 2026-12-01T00:00:00Z > traffic-report.json
+```
+
+If one request fails, the script prints the app's error and writes nothing. The app refuses a range with HTTP status 400 when its start or end is not aligned to the 10-minute intervals, or its start is not before its end. It also refuses a range with HTTP status 400, and says which range to request instead, when:
+
+- an interval of the range is not over yet, or the sequencer has not sequenced past its end yet;
+- the range starts more than `retentionPeriod` ago and you [prune the sequencer](#prune-the-sequencer), or the sequencer no longer keeps its start, for example because it was pruned by other means;
+- the range starts before the [upgrade](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades) to the sequencer the app runs on. That sequencer does not have the traffic history from before the upgrade.
+
+A participant that leaves the synchronizer is counted up to when it left.
+
+## Prune the sequencer
+
+The app does not prune the sequencer unless you tell it to. To turn pruning on, add this to `sync-operator-values.yaml` and upgrade the release:
+
+```yaml
+sequencerPruningConfig:
+  enabled: true
+  pruningInterval: "1h"
+  retentionPeriod: "45d"
+```
+
+Every `pruningInterval`, the app prunes the sequencer's data that is older than `retentionPeriod`. Three things follow:
+
+- **Participants that fall behind are disabled.** Before it prunes, the app disables on the sequencer every participant that has not caught up to that point. So a participant that was offline for longer than `retentionPeriod` is disabled, including a participant you run yourself.
+- **Sequencers and mediators that fall behind stop pruning.** The app never disables a sequencer or mediator, on any of the synchronizer's nodes. If one has not caught up, the prune fails, nothing is disabled, and the app logs which members hold it back. It retries every `pruningInterval`.
+- **The traffic report covers only the last `retentionPeriod`.** Older intervals can no longer be read. Pick a `retentionPeriod` well above the time between two reports you read. For a report you read once a month, 30 days is too short: the start of the month is pruned by the time you read it. If you also prune the sequencer by other means, keep at least as much.
+
+After an [upgrade](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades), the app starts to prune the new sequencer once it has served for `retentionPeriod`.
+
+## Monitor traffic
+
+Both charts expose metrics on port 10013. If you run the Prometheus operator, set `metrics.enable: true` in `dedicated-sync-values.yaml` and `sync-operator-values.yaml` to create `ServiceMonitor` resources for them, as described in [Splice Metrics Overview](/global-synchronizer/production-operations/splice-metrics-overview). Without the Prometheus operator, leave it off: the install fails on the missing resource type. These metrics show the app's grants, its pruning and the traffic the members use:
+
+- **Grants.** The trigger that sets the limits, `trigger_name="UnlimitedTrafficTrigger"`, reports `splice_trigger_latency_duration_seconds` with `trigger_type="taskbased"` for how long a grant takes and `splice_trigger_completed_total` for grants by `outcome`. Alert when `splice_trigger_completed_total` with `outcome="failure"` goes up for that trigger.
+- **Pruning.** With pruning on, the app reports the same `splice_sequencer_pruning_*` metrics as the SV app's sequencer pruning: how long a prune takes, how many members it disabled, how many hours of history the sequencer holds, and the configured retention.
+- **Member traffic.** On the sequencer, `daml_sequencer_traffic_control_extra_traffic_consumed` per `member` is the traffic the member has used, and `daml_sequencer_traffic_control_extra_traffic_purchased` is its limit. The base traffic is zero, so the consumed value is all the traffic charged to a member. The paymaster pays for what the participants consume.
+
+Import the [Grafana dashboards](/global-synchronizer/production-operations/splice-metrics-overview#grafana-dashboards) from the release bundle: Automations, from `validator-grafana-dashboards/`, shows the grants, and Synchronizer Fees (SV View), from `sv-grafana-dashboards/`, shows member traffic.
+
+## Trust
+
+The sequencer applies whatever traffic limit the operator sets, and the sync operator app gives every participant you admit unlimited traffic without waiting for a payment. The paymaster pays afterwards on the Global Synchronizer, and nothing on the ledger checks what it pays against what the synchronizer's members used. The SVs can offboard a synchronizer whose paymaster does not pay.

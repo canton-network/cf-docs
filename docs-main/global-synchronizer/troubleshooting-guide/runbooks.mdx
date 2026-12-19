@@ -93,6 +93,8 @@ If `availableTraffic` is 0 or traffic limits are exhausted, purchase traffic or 
    ```
 3. Check that the validator has sufficient Canton Coin balance to fund traffic purchases.
 
+On a dedicated synchronizer with a paymaster, members do not buy traffic: the operator gives them unlimited traffic. If your participant has no traffic there, contact the synchronizer's operator; see [Dedicated Synchronizer Traffic](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-traffic).
+
 **Verification:** Submit a test transaction and confirm it succeeds.
 
 ---
@@ -147,3 +149,40 @@ If you want to revert your deployment to an older version, restore your deployme
 **Action:** Follow [Recovering Stuck Validators after the November 2026 LSU](/global-synchronizer/production-operations/validator-recovery-november-2026-lsu). Restore a backup taken before the freeze time if you have one; otherwise, migrate your parties to a new validator.
 
 **Verification:** No `ACS_COMMITMENT_MISMATCH` or `ACS_MISMATCH_NO_SHARED_CONTRACTS` errors appear in the participant logs after a few reconciliation intervals.
+
+---
+
+## Runbook: Dedicated Synchronizer Traffic Not Granted
+
+**Detection:** This applies to operators of a [dedicated synchronizer](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-deployment). A participant you admitted reports that it has no traffic on your synchronizer or cannot connect to it. Or transactions on the synchronizer time out for every member, which happens when the mediator has no traffic.
+
+**Assessment:**
+
+```bash
+# Check that the sync operator app is running and ready
+kubectl get pods -n dedicated-sync -l app=sync-operator-app
+# Check which members it has set a traffic limit for since it started
+kubectl logs -n dedicated-sync deployment/sync-operator-app | grep -i 'traffic limit for'
+```
+
+In the Canton console on your sequencer, check that the participant has a permission and read its limit. `includeOnboardingMembers = true` also returns the limit of a participant that has not connected yet:
+
+```scala
+sequencer.topology.participant_synchronizer_permissions.find(
+  sequencer.synchronizer_id,
+  ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID"),
+)
+sequencer.traffic_control.traffic_state_of_members(
+  Seq(ParticipantId.tryFromProtoPrimitive("PARTICIPANT_ID")),
+  includeOnboardingMembers = true,
+)
+```
+
+**Action:**
+
+- If the app is not ready, its log names the startup check it waits on or failed, for example onboarding not yet restricted, traffic management not yet on, or a protocol version below 37. Fix that first. Until the app has run once, the mediator has no traffic either.
+- If the participant has no permission, admit it as described in [Admit a validator](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations#admit-a-validator). The app gives traffic only to participants with a permission.
+- On a synchronizer with several nodes, a limit takes effect only once enough sync operator apps to reach the sequencer threshold have set it. Check that the other nodes' apps are running.
+- If grants fail, check the sequencer's health as described in [Synchronizer Monitoring](/global-synchronizer/extension-synchronizers/synchronizer-monitoring).
+
+**Verification:** The member's `extraTrafficPurchased` on the sequencer is 9223372036854775807, and its transactions go through.
