@@ -3,27 +3,16 @@ title: "LocalNet Development"
 description: "Using cn-quickstart's LocalNet as your primary development and testing environment"
 ---
 
-import DamlDocsAppdevModulesM5LocalnetDevelopmentL101 from "/snippets/daml-docs/appdev_modules_m5-localnet-development_L101.mdx";
 import DamlDocsAppdevModulesM5LocalnetDevelopmentL190 from "/snippets/daml-docs/appdev_modules_m5-localnet-development_L190.mdx";
 import DamlDocsAppdevModulesM5LocalnetDevelopmentL198 from "/snippets/daml-docs/appdev_modules_m5-localnet-development_L198.mdx";
 import DamlDocsAppdevModulesM5LocalnetDevelopmentL213 from "/snippets/daml-docs/appdev_modules_m5-localnet-development_L213.mdx";
 
 
-LocalNet is a Docker Compose-based local network that mirrors the Canton Network topology on your development machine. It gives you multiple validators, wallet services, PQS, and the full Splice applications  — everything you need to build and test multi-party applications without connecting to a shared network.
+Use LocalNet to develop and test multi-party applications on your machine without connecting to a shared network.
 
 ## What LocalNet Provides
 
-{/* COPIED_START source="splice:docs/src/app_dev/testing/localnet.rst" hash="localnet-overview" */}
-
-LocalNet provides a topology comprising three participants, three validators, a PostgreSQL database, and several web applications (wallet, SV, scan) behind an NGINX gateway. Each validator plays a distinct role within the Splice ecosystem:
-
-- **app-provider** — For the user operating their application
-- **app-user** — For a user wanting to use the app from the app provider
-- **sv** — Super validator, for providing the Global Synchronizer and handling automated market trading (AMT)
-
-LocalNet is designed for development and testing. It is not intended for production use.
-
-{/* COPIED_END */}
+See the [LocalNet guide](/sdks-tools/development-tools/localnet#what-localnet-provides) for the topology and services available for local testing.
 
 ## The Development Lifecycle
 
@@ -90,72 +79,11 @@ After separation, periodically review cn-quickstart's changelog for tooling impr
 
 ## Starting and Stopping LocalNet
 
-If you're using cn-quickstart, the Makefile wraps the Docker Compose commands:
-
-<DamlDocsAppdevModulesM5LocalnetDevelopmentL101 />
-
-{/* COPIED_START source="splice:docs/src/app_dev/testing/localnet.rst" hash="localnet-start-stop" */}
-
-For direct Docker Compose control, set the environment variables `LOCALNET_DIR` (path to the LocalNet directory) and `IMAGE_TAG` (Splice version), then use:
-
-```bash
-# Start all nodes
-docker compose --env-file $LOCALNET_DIR/compose.env \
-               --env-file $LOCALNET_DIR/env/common.env \
-               -f $LOCALNET_DIR/compose.yaml \
-               -f $LOCALNET_DIR/resource-constraints.yaml \
-               --profile sv \
-               --profile app-provider \
-               --profile app-user up -d
-
-# Stop all nodes
-docker compose --env-file $LOCALNET_DIR/compose.env \
-               --env-file $LOCALNET_DIR/env/common.env \
-               -f $LOCALNET_DIR/compose.yaml \
-               -f $LOCALNET_DIR/resource-constraints.yaml \
-               --profile sv \
-               --profile app-provider \
-               --profile app-user down -v
-```
-
-You can use Docker Compose profiles (`--profile app-provider`, etc.) alongside environment variables (`APP_PROVIDER_PROFILE=on/off`) to disable specific validators and reduce resource usage.
-
-{/* COPIED_END */}
+Follow [Running the Demo](/appdev/quickstart/running-the-demo) to start the full QuickStart application. To run only the network, see [Start LocalNet without the QuickStart application](/sdks-tools/development-tools/localnet#start-localnet-without-the-quickstart-application).
 
 ## Ports and Services
 
-{/* COPIED_START source="splice:docs/src/app_dev/testing/localnet.rst" hash="localnet-ports" */}
-
-Ports follow a pattern based on the validator role:
-
-- **SV**: `4${PORT_SUFFIX}` (e.g., Ledger API at `4901`)
-- **App Provider**: `3${PORT_SUFFIX}` (e.g., Ledger API at `3901`)
-- **App User**: `2${PORT_SUFFIX}` (e.g., Ledger API at `2901`)
-
-Key port suffixes:
-- `901` — Participant Ledger API (gRPC)
-- `902` — Participant Admin API
-- `975` — JSON API (HTTP)
-- `903` — Validator Admin API
-- `900` — Canton HTTP health check
-- `961` — Canton gRPC health check
-
-Web UIs:
-- App User Wallet: `http://wallet.localhost:2000`
-- App Provider Wallet: `http://wallet.localhost:3000`
-- SV UI: `http://sv.localhost:4000`
-- Scan UI: `http://scan.localhost:4000`
-
-{/* COPIED_END */}
-
-<Note>
-If `*.localhost` domains don't resolve on your machine, add entries to `/etc/hosts`:
-```text
-127.0.0.1   scan.localhost
-127.0.0.1   wallet.localhost
-127.0.0.1   sv.localhost
-```
-</Note>
+See [exposed ports](/sdks-tools/development-tools/localnet#exposed-ports) for API endpoints and [application UIs](/sdks-tools/development-tools/localnet#application-uis) for browser endpoints and hostname troubleshooting.
 
 ## Debugging with LocalNet
 
