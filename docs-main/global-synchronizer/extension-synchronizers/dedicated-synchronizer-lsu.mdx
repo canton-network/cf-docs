@@ -36,7 +36,7 @@ announce the successor sequencers and perform the sanity check of the successors
 No action is needed on the participants.
 4. After the upgrade time (steps 10 to 11): transfer the traffic state if traffic control is
 enabled, verify the participants.
-5. Cleanup: once all participants are connected to the succesor synchronizer, the old synchronizer nodes can be torn down.
+5. Cleanup: once all participants are connected to the successor synchronizer, the old synchronizer nodes can be torn down.
 
 The LSU can be cancelled until the upgrade time (step 10). Recovering from a failure after the upgrade time (
 roll forward) is not covered by this runbook.
@@ -66,18 +66,22 @@ canton.sequencers.<name>.init {
 }
 # same under canton.mediators.<name>.init for the mediators
 ```
+#### Key storage
+There are two types of key storage for the synchronizer nodes: local storage and KMS (Key Management Service).
+The steps related to exporting the key information from the old nodes and importing it into the successor nodes depend
+on the type of the key storage used. The differences are described at the respective sections below.
 
-**Old nodes must allow key download.** The process of each old sequencer and mediator runs with the setting below.
-This setting must be set in the configuration for the node itself. Setting it only in the configuration of the remote
-console is not enough. If it is missing, add it and restart the node
+In case of local key storage: **old nodes must allow key download.** The process of each old sequencer and mediator runs
+with the setting below. This setting must be set in the configuration for the node itself. Setting it only in the
+configuration of the remote console is not enough. If it is missing, add it and restart the node
 before [step 4](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#4-export-the-data-of-the-old-nodes).
 
 ```hocon
 canton.parameters.enable-key-download = true
 ```
 
-If the old nodes keep their private keys in a KMS, the keys cannot be downloaded this way,
-and the key steps in sections 6 and 8 do not apply as written. This case is not covered here.
+In case of KMS key storage the configuration under `canton.sequencers.<name>.crypto.kms` and `canton.mediator.<name>.crypto.kms`
+on each successor node must match the configuration of the corresponding old node.
 
 **Node mapping.** Write down which successor node replaces which old node, for example:
 
@@ -204,6 +208,7 @@ topology changes such as onboarding a party are rejected until the LSU is finish
 The LSU state of a sequencer can only be exported while an LSU is announced,
 therefore this step must be performed after the announcement in section 3.
 
+#### Export data for nodes with locally stored keys
 Run the following on every old synchronizer node
 ```scala
 val exportDir = File("export-dir")
@@ -211,7 +216,7 @@ exportDir.createDirectoryIfNotExists(createParents = true)
 
 {
   def exportNode(node: InstanceReference): Unit = {
-    // uid
+    // Export UID
     BinaryFileUtil.writeByteStringToFile(
       (exportDir / s"${node.name}-uid").pathAsString,
       ByteString.copyFromUtf8(node.id.uid.toProtoPrimitive),
@@ -234,6 +239,41 @@ If used,pass the same password to `upload_from` in section 8.
 
 Remove `canton.parameters.enable-key-download = true` from the node configurations if it was added only for the LSU.
 
+#### Export data for nodes with keys stored in KMS
+Run the following on every old synchronizer node
+```scala
+val exportDir = File("export-dir")
+exportDir.createDirectoryIfNotExists(createParents = true)
+
+{
+  def exportNodeForKms(node: InstanceReference): Unit = {
+    // Export UID
+    BinaryFileUtil.writeByteStringToFile(
+      (exportDir / s"${node.name}-uid").pathAsString,
+      ByteString.copyFromUtf8(node.id.uid.toProtoPrimitive),
+    )
+
+    // Inspect keys managed by this node (no private key download)
+    val keySummary = node.keys.secret.list().map { k =>
+      val name = k.name.map(_.unwrap).getOrElse("")
+      val (keyType, usage) = k.publicKey match {
+        case spk: com.digitalasset.canton.crypto.SigningPublicKey =>
+          ("signing", spk.usage.map(_.toString).mkString(","))
+        case _: com.digitalasset.canton.crypto.EncryptionPublicKey =>
+          ("encryption", "")
+      }
+      val kmsKeyId = k.kmsKeyId.map(_.unwrap).getOrElse("")
+      s"${k.id.unwrap}|$keyType|$usage|$name|$kmsKeyId"
+    }.mkString("\n")
+
+    (exportDir / s"${node.name}-key-metadata.txt").overwrite(keySummary)
+  }
+}
+
+exportNodeForKms(nodeReference)
+```
+
+#### Export sequencer topology state
 Export the topology state on old sequencers only
 ```scala
 {
@@ -243,20 +283,23 @@ Export the topology state on old sequencers only
 }
 ```
 
+#### Check the result
 For every old node, check the result with `exportDir.list.map(_.name).toList.sorted`. Expected per old node:
 
-| File                                                 | Nodes      | Used in section 8 |
-|------------------------------------------------------|------------|-------------------|
-| `<node>-uid`                                         | all        | yes               |
-| `<node>-key-<fingerprint>-<name>.keys` (one per key) | all        | yes               |
-| `<node>-lsu-successor-topology-state`                               | sequencers | yes               |
+| File                                                 | Nodes      |
+|-------------------------------------------------------------------------------------------|------------|
+| `<node>-uid`                                         | all        |
+| `<node>-key-<fingerprint>-<name>.keys` (one per key, local key storage only) | all        |
+| `<node>-key-metadata.txt` (one per node, KMS storage only)                                | all        |
+| `<node>-lsu-successor-topology-state`                               | sequencers |
 
 ### 5. Copy the export directory to the host of the console connected to the successor node
 
 If one console is connected to both old and new node, the step can be skipped.
 Restricting the access rights and deleting the directory afterwards still apply.
 
-The directory contains the private keys of one or more synchronizer nodes, therefore it should be secured appropriately.
+The directory may contain the private keys of one or more synchronizer nodes (in case of local key storage),
+therefore it should be secured appropriately.
 - Copying to the host of the console connected to the successor node should be done over an encrypted channel (for
   example `scp -r` or `rsync` over SSH).
 - Restrict access rights to the directory.
@@ -276,19 +319,18 @@ val newPsid = PhysicalSynchronizerId.tryFromString("<new PSID from section 3>")
 val newStaticParams = StaticSynchronizerParameters.defaults(CryptoConfig(), newPsid.protocolVersion, newPsid.serial)
 ```
 
-Compare `newStaticParams` with the `currentStaticParams` printed in section 3.
+Compare `newStaticParams` with the `currentStaticParams` printed in step 1.
 Only the protocol version and the serial are expected to differ. If another field differs (
-for example because the synchronizer was created with non-default crypto requirements),
-carry the current value over with `newStaticParams.copy(<field> = <value>)`, unless the change is intended.
-All successor sequencers have to be initialized with the same value.
+for example because the synchronizer was created with non-default crypto requirements, which is often
+the case for the keys stored in KMS), carry the current value over with `newStaticParams.copy(<field> = <value>)`,
+unless the change is intended. All successor nodes have to be initialized with the same value as the old nodes.
 
 #### 6.1 Import keys and identity on all successor nodes
 
-Run the following on all successor nodes:
+Run the following on all successor nodes in case of local key storage:
 ```scala
 {
   def importIdentity(node: InstanceReference): Unit = {
-    val oldName = newToOld(node.name)
     val keyPrefix = s"$oldName-key-"
 
     exportDir.list
@@ -298,13 +340,64 @@ Run the following on all successor nodes:
         val keyName = f.name.stripSuffix(".keys").split("-").last
         node.keys.secret.upload_from(f.pathAsString, Some(keyName))
       }
-
-    val uid = UniqueIdentifier.tryFromProtoPrimitive((exportDir / s"$oldName-uid").contentAsString)
-    node.topology.init_id_from_uid(uid)
-    node.health.wait_for_ready_for_initialization()
   }
 
   importIdentity(nodeReference)
+}
+```
+
+If the keys are stored in KMS, register them on every successor node according to the example:
+```scala
+import com.digitalasset.canton.crypto.SigningKeyUsage
+import com.daml.nonempty.NonEmpty
+
+// Example mapping for one successor node (populate from Section 4's manifest).
+// Every signing key (namespace, protocol, sequencer auth, etc.) and any encryption key
+// present on the old node must be registered with its exact original usage.
+{
+  // 1. Register each signing key from the old node's KMS manifest
+  nodeReference.keys.secret.register_kms_signing_key(
+    kmsKeyId = "<kms-key-id-for-namespace-key>",
+    usage = SigningKeyUsage.NamespaceOnly,
+    name = "<original-key-name>",
+  )
+
+  nodeReference.keys.secret.register_kms_signing_key(
+    kmsKeyId = "<kms-key-id-for-protocol-key>",
+    usage = SigningKeyUsage.ProtocolOnly,
+    name = "<original-key-name>",
+  )
+
+  // If the old node has any encryption keys in its manifest, register them too:
+  nodeReference.keys.secret.register_kms_encryption_key(
+    kmsKeyId = "<kms-key-id-for-encryption-key>",
+    name = "<original-key-name>",
+  )
+
+  // For sequencer nodes, also register the sequencer authentication signing key (if separate)
+  nodeReference.keys.secret.register_kms_signing_key(
+    kmsKeyId = "<kms-key-id-for-seq-auth-key>",
+    usage = SigningKeyUsage.SequencerAuthenticationOnly,
+    name = "<original-key-name>",
+  )
+
+}
+```
+
+For the KMS-based setup, verify the key registration on every node by comparing the output of the command below
+with the content of the `<old-node>-metadata-key.txt` file:
+```scala
+nodeReference.keys.secret.list()
+  .map(k => (k.id.unwrap, k.name.map(_.unwrap).getOrElse(""), k.publicKey), k.kmsKeyId.map(_.unwrap).getOrElse(""))
+```
+
+For all nodes, run the UID initialization:
+```scala
+{
+  val oldName = newToOld(nodeReference.name)
+  val uid = UniqueIdentifier.tryFromProtoPrimitive((exportDir / s"$oldName-uid").contentAsString)
+  nodeReference.topology.init_id_from_uid(uid)
+  nodeReference.health.wait_for_ready_for_initialization()
 }
 ```
 
@@ -495,6 +588,8 @@ participant.health.ping(participant.id)
 ### 12. Stop the old nodes and clean up
 
 - Once all participants are connected to the new synchronizer, stop the old sequencers and mediators.
+  - If the keys are stored in KMS, ensure that teardown of the old nodes doesn't delete or disable
+    the in the KMS because they are used by the successor nodes.
 - Delete the export directory on all console hosts.
 
 ## Cancelling the LSU
@@ -513,9 +608,12 @@ Then check on every old node that the announcement is gone,with the command from
 All lists must be empty. The topology is no longer frozen after that.
 
 Successor nodes that were already initialized
-in [step 8](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#8-initialize-the-successor-nodes).
+in [step 8](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#8-initialize-the-successor-nodes)
 keep the identity and state they were given. Do not reuse them as they are for a later attempt: deploy fresh,
 uninitialized successor nodes.
+
+In case of the KMS setup, ensure that the keys used by the old nodes are not deleted or disabled during
+the successor nodes decommissioning.
 
 ## How to select the upgrade time
 Main considerations for picking the upgrade time are
@@ -529,7 +627,8 @@ On the global synchronizer, the lead time is 24 hours.
 
 ## Checklist
 - [ ] Successor nodes run with manual identity and without generated keys and topology transactions
-- [ ] Old nodes run with key download enabled
+  and with matching `crypto.kms` configuration (if the keys are stored in KMS)
+- [ ] Old nodes run with key download enabled if the keys are stored locally
 - [ ] Node mapping and public endpoints of the successor sequencers written down
 - [ ] New PSID and upgrade time defined and
 recorded ([step 1](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-lsu#1-define-the-upgrade-parameters))
