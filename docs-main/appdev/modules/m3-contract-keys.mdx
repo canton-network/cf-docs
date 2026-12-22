@@ -117,6 +117,17 @@ These functions are not imported by default. To use them, add `import DA.Contrac
 Performance is optimized for the common case of zero or one contract per key. The multi-contract functions (`lookupNByKey`, `lookupAllByKey`) may be less performant when many contracts share a key.
 </Note>
 
+### Limits of lookupAllByKey
+
+`lookupAllByKey` returns the contracts with the key that the participant knows about when it interprets the command. It doesn't see contracts created by commands that are still in flight. This holds even on a single synchronizer, with a maintainer hosted on one participant that submits every command itself. If the maintainer submits a command that creates a contract with key `k` and, while that command is still being processed, submits another command that calls `lookupAllByKey` for `k`, the second command doesn't find the new contract, although the contract is active by the time the second transaction is committed.
+
+The same applies to `lookupNByKey`, `lookupByKey`, and `fetchByKey`, so don't rely on any of them to see every contract with a key. Two common workarounds don't close the gap:
+
+- Letting other parties create contracts with the key through a delegation contract adds more concurrent submitters.
+- Routing every create through a consuming choice on a single factory contract depends on how the participant resolves and caches key lookups during interpretation. That behavior isn't specified and can change.
+
+If your application needs every contract with a key, or needs a key to be unique, enforce that outside the participant, as described in the note at the top of this page.
+
 ## Daml Script Functions
 
 In addition to the Daml language primitives above (which run inside transactions), there are Daml Script functions for querying keys outside of transactions:
