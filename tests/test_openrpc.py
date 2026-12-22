@@ -517,6 +517,7 @@ class OpenRpcTests(unittest.TestCase):
         )
 
         self.assertEqual(page.path, "operations/dapp-api/status.mdx")
+        self.assertEqual(page.description, "Return wallet provider status.")
         self.assertEqual(page.badges[0].label, "JSON-RPC")
         self.assertEqual(page.operation_method, "POST")
         self.assertEqual(page.operation_target, "JSON-RPC status")
