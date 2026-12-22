@@ -1,0 +1,196 @@
+---
+title: "Dedicated Synchronizer Traffic"
+description: "Join a registered dedicated synchronizer and pay for its traffic with Canton Coin burned on the Global Synchronizer"
+---
+
+On a registered dedicated synchronizer, members do not buy traffic. The synchronizer's operator gives every member unlimited traffic, and one party, the paymaster, pays for the traffic the synchronizer uses with Canton Coin (CC) on the Global Synchronizer. This page explains how that works, how a validator joins such a synchronizer and how the paymaster pays. To run such a synchronizer, see [Dedicated Synchronizer Helm Deployment](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-deployment).
+
+The registration and the paymaster's purchases are part of Splice 0.11.0 and later, as described in [CIP-0132](https://github.com/canton-foundation/cips/blob/main/cip-0132/cip-0132.md). The sync operator app, the traffic report and the validator's `sequencers` and `rollForwardLsu` settings below need Splice 0.11.2 or later.
+
+## How it works
+
+1. **Registration.** The Super Validators (SVs) register the dedicated synchronizer by a governance vote. The vote creates a `DedicatedSynchronizer` contract on the Global Synchronizer that binds the synchronizer ID to the paymaster's party and sets the highest activity weights for its purchases.
+2. **Unlimited traffic.** The operator's sync operator app gives every participant the operator has admitted, and the synchronizer's mediators, unlimited traffic on the dedicated synchronizer's sequencer.
+3. **Use.** Participants submit transactions on the dedicated synchronizer, and the sequencer records the traffic each of them consumes.
+4. **Payment.** The paymaster pays for the consumed traffic. The purchase is a Global Synchronizer transaction that burns CC like any other [traffic purchase](/global-synchronizer/deployment/synchronizer-traffic), with the registration attached. The `MemberTraffic` contract that records it names the synchronizer and no member, and the purchase records [app and asset activity](#activity-weights) for the paymaster on the ledger.
+
+```mermaid
+sequenceDiagram
+    participant V as Validator
+    participant DS as Dedicated synchronizer
+    participant SO as Sync operator app
+    participant P as Paymaster
+    participant GS as Global Synchronizer
+
+    SO->>DS: Give every admitted member unlimited traffic
+    V->>DS: Submit transactions, consuming traffic
+    P->>GS: Pay for the consumed traffic (burns CC)
+```
+
+Only the registered paymaster can pay for the synchronizer. A purchase for a synchronizer that is not registered is refused.
+
+## Price
+
+Traffic for a registered dedicated synchronizer costs the Global Synchronizer's price, `extraTrafficPrice` in the [traffic parameters](/global-synchronizer/deployment/synchronizer-traffic#traffic-parameters). For example, at 60 USD per MB, 60 USD of CC pays for 1 MB.
+
+Every purchase must be for at least the Global Synchronizer's `minTopupAmount`.
+
+## Traffic parameters
+
+The operator's sync operator app keeps these traffic parameters on the dedicated synchronizer:
+
+- **No free traffic.** The base traffic amount is zero, so all the traffic charged to a member counts as consumed traffic. That includes topology transactions such as party allocations and package vetting.
+- **The Global Synchronizer's read cost.** The read versus write scaling factor is 4 by default, chosen to match the Global Synchronizer's `readVsWriteScalingFactor`. The app takes it from its own configuration, not from the Global Synchronizer.
+- **Free confirmation responses.** Confirmation responses are not charged.
+
+Members have unlimited traffic, so these parameters set how much traffic a message is charged, not whether a member can send it. Otherwise, [traffic accounting](/global-synchronizer/deployment/synchronizer-traffic#traffic-accounting-what-counts-as-traffic) works as on the Global Synchronizer.
+
+## Join a dedicated synchronizer
+
+The operator admits only participants it has permissioned, and gives each of them unlimited traffic before it connects. A validator joins in this order:
+
+1. **Ask the operator for access.** Send your participant ID, which `participant.id.toProtoPrimitive` prints in your participant's [Canton console](/global-synchronizer/reference/canton-console-reference#participant-console). The operator admits your participant and sends you the URL of the synchronizer's sequencer, or of each of its sequencers if it runs several.
+2. **Connect.** Add the synchronizer to your validator's configuration. With the `splice-validator` Helm chart, add it to `extraDomains` and upgrade the release:
+
+   ```yaml
+   extraDomains:
+     - alias: "dedicated"
+       url: "https://sequencer.dedicated.example.com"
+   ```
+
+   Otherwise, set the same in the validator app's configuration, for example through an [`ADDITIONAL_CONFIG` environment variable](/global-synchronizer/deployment/configuration#adding-ad-hoc-configuration):
+
+   ```
+   canton.validator-apps.validator_backend.domains.extra = [{
+     alias = "dedicated"
+     url = "https://sequencer.dedicated.example.com"
+   }]
+   ```
+
+   For a synchronizer that runs several sequencers, list all of them under `sequencers.urls` in place of `url`:
+
+   ```yaml
+   extraDomains:
+     - alias: "dedicated"
+       sequencers:
+         urls:
+           - "https://sequencer-a.dedicated.example.com"
+           - "https://sequencer-b.dedicated.example.com"
+           - "https://sequencer-c.dedicated.example.com"
+           - "https://sequencer-d.dedicated.example.com"
+   ```
+
+   The participant then uses the thresholds a validator uses for the Global Synchronizer's sequencers. With `n` sequencers, of which up to `f = ⌊(n − 1) / 3⌋` may be faulty, it accepts what `f + 1` of them agree on and keeps connections to `f` more than that. With four sequencers, it accepts what two of them agree on and keeps connections to three. To require a different number of agreeing sequencers, set `threshold` next to `urls`. It cannot be higher than the number of URLs.
+
+   The validator app connects the participant to every synchronizer in this list as part of starting up, and does not start if one of them refuses the participant. Add the synchronizer only after the operator has admitted your participant.
+
+Your participant needs no traffic purchase and no CC for the dedicated synchronizer. Once connected, read its traffic there in its console:
+
+```scala
+participant.traffic_control.traffic_state(participant.synchronizers.id_of("dedicated"))
+```
+
+`extraTrafficPurchased` is your participant's limit, 9223372036854775807 for unlimited traffic, and `extraTrafficConsumed` is the traffic it has used.
+
+The validator app applies the configured `url` or `sequencers` to the participant's connection each time it starts. After the operator [upgrades the synchronizer](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades), your participant moves to the new sequencers by itself, but change the entry to the new URLs the operator sends you, or the next restart points it back at the old ones.
+
+If the operator [rolls the synchronizer forward](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-upgrades#roll-forward-after-a-failed-upgrade) after a failed upgrade, your participant does not move by itself. The operator sends you the new sequencer URLs, the new serial and the protocol version. Set the new `url` or `sequencers.urls` and add `rollForwardLsu` to the synchronizer's entry:
+
+```yaml
+extraDomains:
+  - alias: "dedicated"
+    url: "https://sequencer-2.dedicated.example.com"
+    rollForwardLsu:
+      newPhysicalSynchronizerSerial: 2
+      newPhysicalSynchronizerProtocolVersion: 37
+```
+
+In the validator app's configuration, the block is `roll-forward-lsu`:
+
+```
+canton.validator-apps.validator_backend.domains.extra = [{
+  alias = "dedicated"
+  url = "https://sequencer-2.dedicated.example.com"
+  roll-forward-lsu {
+    new-physical-synchronizer-serial = 2
+    new-physical-synchronizer-protocol-version = "37"
+  }
+}]
+```
+
+The next time the validator app starts, it moves a participant that is still on an earlier serial to the new nodes. Remove the block once your participant has moved. The validator app does not start if the participant is on a later serial than the block's, which is the case after the synchronizer's next upgrade.
+
+## Pay for traffic
+
+The paymaster pays for the traffic that the synchronizer's participants have consumed, with CC it holds on the Global Synchronizer. The operator reads the consumption from its sync operator app, as described in [Read the traffic report](/global-synchronizer/extension-synchronizers/dedicated-synchronizer-operations#read-the-traffic-report), and passes it to the paymaster. Nothing on the ledger checks the amount paid against the consumption.
+
+A purchase is a transaction on the Global Synchronizer, so the paymaster needs no connection to the dedicated synchronizer. It is either a token standard transfer or a direct exercise of the purchase choice.
+
+### Pay with a token standard transfer
+
+The paymaster buys traffic with a token standard (V1 or V2) CC transfer to the traffic purchase party. It works like a [traffic purchase](/global-synchronizer/deployment/synchronizer-traffic) for the Global Synchronizer, with a memo that names no member. The paymaster creates the transfer with these values:
+
+- **Sender:** the paymaster.
+- **Receiver:** the traffic purchase party `splice_traffic-manager::1220000000000000000000000000000000000000000000000000000000000000abcd`.
+- **Amount:** the total amount of CC to spend on traffic.
+- **Memo:** the `splice.lfdecentralizedtrust.org/reason` metadata value, in this format:
+
+  ```text
+  splice/memo:synchronizer-id=<synchronizer>&migration-id=0
+  ```
+
+  - `synchronizer-id` (required): the ID of the dedicated synchronizer.
+  - `migration-id` (required): `0`.
+  - `app-activity-weight` and `asset-activity-weight` (optional): the purchase's [activity weights](#activity-weights).
+  - `forfeit-validator-reward-coupon` (optional): `true` or `false`. The default is `false`. As for any traffic purchase, the transfer creates a validator reward coupon unless this is `true`.
+
+  The memo has no `member-id`, since the paymaster pays for the synchronizer as a whole.
+
+Scan's transfer factory adds the synchronizer's `DedicatedSynchronizer` contract to the choice context of such a transfer. The transfer completes immediately and burns the full amount. The purchased traffic in bytes is rounded down:
+
+```text
+bytes = floor(CC amount × CC price × 1,000,000 / extraTrafficPrice)
+```
+
+### Pay with a direct purchase
+
+The paymaster's own app or automation can exercise `AmuletRules_BuyMemberTraffic` instead, with these arguments:
+
+- `provider`: the paymaster.
+- `synchronizerId`: the ID of the dedicated synchronizer.
+- `memberId`: empty.
+- `migrationId`: `0`.
+- `trafficAmount`: the traffic to pay for, in bytes.
+- `optPaymasterTrafficPurchase`: the contract ID of the synchronizer's `DedicatedSynchronizer` contract as `dedicatedSynchronizerCid`, and the purchase's [activity weights](#activity-weights) as `optAppActivityWeight` and `optAssetActivityWeight`, which can both be left empty.
+
+The paymaster is an observer of the `DedicatedSynchronizer` contract, so it reads the contract from its own participant. The remaining arguments are those of any traffic purchase.
+
+### Activity weights
+
+A purchase records app activity and asset activity for the paymaster, in bytes: the purchased traffic times the purchase's app activity weight and its asset activity weight, each rounded down. It records them through the `ActivityRecorder` of the [CIP-0104 app activity recording extension hook](https://github.com/canton-foundation/cips/blob/main/cip-0104/cip-0104.md#app-activity-recording-extension-hook).
+
+<Note>
+Recorded activity does not earn rewards yet. Its integration with [Traffic-Based App Rewards](/global-synchronizer/splice-fundamentals/traffic-based-app-rewards) is pending a future release.
+</Note>
+
+Each weight is at least 0. A purchase that leaves a weight out gets the maximum that the SVs set in the registration, and a weight above that maximum counts as the maximum. A purchase whose weights are both 0 records no activity.
+
+### Refused purchases
+
+A purchase fails, and burns no CC, if:
+
+- the sender or `provider` is not the registration's paymaster (error code: `splice.lfdecentralizedtrust.org/not-paymaster`),
+- the synchronizer is not registered, or a direct purchase leaves out `optPaymasterTrafficPurchase` (error code: `splice.lfdecentralizedtrust.org/unknown-synchronizer`),
+- the `DedicatedSynchronizer` contract is for another synchronizer than the purchase names (error code: `splice.lfdecentralizedtrust.org/dedicated-synchronizer-mismatch`),
+- a direct purchase gives `optPaymasterTrafficPurchase` for one of the Global Synchronizer's `requiredSynchronizers` (error code: `splice.lfdecentralizedtrust.org/paymaster-purchase-for-decentralized-synchronizer`),
+- the purchase names a member (error code: `splice.lfdecentralizedtrust.org/invalid-member-id`),
+- the migration ID is not 0 (error code: `splice.lfdecentralizedtrust.org/invalid-migration-id`),
+- an activity weight is below 0 (error code: `splice.lfdecentralizedtrust.org/negative-activity-weight`),
+- a transfer's memo gives activity weights for one of the Global Synchronizer's `requiredSynchronizers` (error code: `splice.lfdecentralizedtrust.org/activity-weight-without-paymaster`), or
+- the purchased traffic is less than `minTopupAmount` (error code: `splice.lfdecentralizedtrust.org/insufficient-topup-amount`).
+
+After the SVs offboard the synchronizer, its registration is archived and every purchase for it fails.
+
+## Trust
+
+The dedicated synchronizer's sequencer applies whatever traffic limit the operator sets, and members get unlimited traffic whether or not the paymaster has paid. Nothing on the ledger checks the paymaster's purchases against the traffic the synchronizer used. The SVs can offboard a synchronizer whose paymaster does not pay.
